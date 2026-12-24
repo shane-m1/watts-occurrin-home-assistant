@@ -15,32 +15,105 @@
       },
       "sensors": {
         "title": "Choose what to share",
-        "description": "Pick the sensors that measure your system. Suggestions come from your Energy dashboard. Power sensors (W or kW) work best; energy counters (kWh) are turned into average power. Pick either one signed grid sensor or separate import and export sensors, and the same for the battery. Leave out anything you don't have.",
+        "description": "Check these and submit. We filled in what we could from your Energy dashboard and your inverter's sensors. Only solar power is needed: leave out anything you don't have or aren't sure of. You can change it later.",
         "data": {
           "solar": "Solar power",
-          "home": "Home consumption",
-          "grid_net": "Grid power (one signed sensor)",
+          "grid_net": "Grid power",
           "grid_net_export_positive": "The grid sensor is positive when exporting",
-          "grid_import": "Grid import",
-          "grid_export": "Grid export",
-          "battery_net": "Battery power (one signed sensor)",
+          "battery_net": "Battery power",
           "battery_net_charge_positive": "The battery sensor is positive when charging",
-          "battery_charge": "Battery charging",
-          "battery_discharge": "Battery discharging",
           "battery_soc": "Battery charge level (%)",
-          "solar_kwh": "Solar energy (kWh)",
-          "grid_import_kwh": "Grid import energy (kWh)",
-          "grid_export_kwh": "Grid export energy (kWh)",
-          "battery_charge_kwh": "Battery charging energy (kWh)",
-          "battery_discharge_kwh": "Battery discharging energy (kWh)",
-          "home_kwh": "Home consumption energy (kWh)"
+          "home": "Home consumption"
         },
         "data_description": {
-          "home": "Leave empty to work it out from solar, grid and battery.",
-          "solar_kwh": "Used for each day's kWh. Leave empty to use your Energy dashboard's.",
-          "home_kwh": "Leave empty to use solar, grid and battery energy to work it out.",
-          "grid_net": "Home Assistant's usual convention is positive when importing.",
-          "battery_net": "Home Assistant's usual convention is positive when discharging."
+          "solar": "What your panels make right now, in W or kW. It reads 0 at night.",
+          "grid_net": "One sensor for both directions. Home Assistant's usual way is positive when importing.",
+          "battery_net": "One sensor for both directions. Home Assistant's usual way is positive when discharging.",
+          "battery_soc": "Often called SoC or state of charge.",
+          "home": "Leave empty to work it out from solar, grid and battery."
+        },
+        "sections": {
+          "separate": {
+            "name": "My grid or battery has two sensors",
+            "description": "Use these instead of the single grid or battery sensor above, if import and export, or charging and discharging, are separate.",
+            "data": {
+              "grid_import": "Grid import",
+              "grid_export": "Grid export",
+              "battery_charge": "Battery charging",
+              "battery_discharge": "Battery discharging"
+            }
+          },
+          "daily": {
+            "name": "Daily totals in kWh (optional)",
+            "description": "Leave these empty to use your Energy dashboard's. If you choose your own, pick totals that keep going up, not ones named \"today\".",
+            "data": {
+              "solar_kwh": "Solar energy (kWh)",
+              "grid_import_kwh": "Grid import energy (kWh)",
+              "grid_export_kwh": "Grid export energy (kWh)",
+              "battery_charge_kwh": "Battery charging energy (kWh)",
+              "battery_discharge_kwh": "Battery discharging energy (kWh)",
+              "home_kwh": "Home consumption energy (kWh)"
+            },
+            "data_description": {
+              "home_kwh": "Leave empty to use solar, grid and battery energy to work it out."
+            }
+          }
+        }
+      },
+      "find_solar": {
+        "title": "Find your solar sensor",
+        "description": "We couldn't tell which sensor is your solar power, because your Energy dashboard has no solar panels in it and we found no inverter we know, or more than one. In the first box, type **pv**, **solar** or your inverter's make, and pick the one in W or kW for what your panels make right now. It reads 0 at night. That's the only one you need; you can add the rest later.\n\nOr add your panels to the Energy dashboard first (Settings > Dashboards > Energy), then start again and we'll fill this in.",
+        "data": {
+          "solar": "Solar power",
+          "grid_net": "Grid power",
+          "grid_net_export_positive": "The grid sensor is positive when exporting",
+          "battery_net": "Battery power",
+          "battery_net_charge_positive": "The battery sensor is positive when charging",
+          "battery_soc": "Battery charge level (%)",
+          "home": "Home consumption"
+        },
+        "data_description": {
+          "solar": "What your panels make right now, in W or kW. It reads 0 at night.",
+          "grid_net": "One sensor for both directions. Home Assistant's usual way is positive when importing.",
+          "battery_net": "One sensor for both directions. Home Assistant's usual way is positive when discharging.",
+          "battery_soc": "Often called SoC or state of charge.",
+          "home": "Leave empty to work it out from solar, grid and battery."
+        },
+        "sections": {
+          "separate": {
+            "name": "My grid or battery has two sensors",
+            "description": "Use these instead of the single grid or battery sensor above, if import and export, or charging and discharging, are separate.",
+            "data": {
+              "grid_import": "Grid import",
+              "grid_export": "Grid export",
+              "battery_charge": "Battery charging",
+              "battery_discharge": "Battery discharging"
+            }
+          },
+          "daily": {
+            "name": "Daily totals in kWh (optional)",
+            "description": "Leave these empty to use your Energy dashboard's. If you choose your own, pick totals that keep going up, not ones named \"today\".",
+            "data": {
+              "solar_kwh": "Solar energy (kWh)",
+              "grid_import_kwh": "Grid import energy (kWh)",
+              "grid_export_kwh": "Grid export energy (kWh)",
+              "battery_charge_kwh": "Battery charging energy (kWh)",
+              "battery_discharge_kwh": "Battery discharging energy (kWh)",
+              "home_kwh": "Home consumption energy (kWh)"
+            },
+            "data_description": {
+              "home_kwh": "Leave empty to use solar, grid and battery energy to work it out."
+            }
+          }
+        }
+      },
+      "check": {
+        "title": "Does this look right?",
+        "description": "This is what your sensors say right now, as Watts Occurrin’ will show it:\n\n{readings}\n\nCompare it with your inverter's app. If the grid or battery is going the wrong way, change the sensors and use the switch under that one.",
+        "menu_options": {
+          "save": "Looks right, save",
+          "change": "Change the sensors",
+          "check": "Read them again"
         }
       },
       "reauth_confirm": {
@@ -52,6 +125,7 @@
       }
     },
     "error": {
+      "insecure_address": "The API address has to start with https://.",
       "invalid_code": "That code isn't right or has expired. Get a new one in the app.",
       "too_many_attempts": "Too many tries. Wait an hour and try again.",
       "cannot_connect": "Can't reach Watts Occurrin’. Check Home Assistant's internet connection.",
@@ -59,8 +133,9 @@
       "already_connected": "Your account is connected to another inverter (for example Fox ESS). Disconnect it under My system in the app, then get a new code.",
       "wrong_account": "That code is for a different Watts Occurrin’ account.",
       "solar_required": "Choose your solar sensor.",
-      "grid_both": "Choose either one signed grid sensor or separate import and export sensors, not both.",
-      "battery_both": "Choose either one signed battery sensor or separate charge and discharge sensors, not both.",
+      "grid_both": "Choose either one grid sensor or two separate ones, not both.",
+      "battery_both": "Choose either one battery sensor or two separate ones, not both.",
+      "resets_daily": "One of your daily totals starts again each day in a way Home Assistant miscounts. Choose the lifetime total instead, usually the same name without today or daily.",
       "unknown": "Something went wrong. Try again."
     },
     "abort": {
@@ -72,44 +147,79 @@
     "step": {
       "init": {
         "title": "Choose what to share",
-        "description": "Pick the sensors that measure your system. Pick either one signed grid sensor or separate import and export sensors, and the same for the battery.",
+        "description": "Only solar power is needed. Leave out anything you don't have.",
         "data": {
           "solar": "Solar power",
-          "home": "Home consumption",
-          "grid_net": "Grid power (one signed sensor)",
+          "grid_net": "Grid power",
           "grid_net_export_positive": "The grid sensor is positive when exporting",
-          "grid_import": "Grid import",
-          "grid_export": "Grid export",
-          "battery_net": "Battery power (one signed sensor)",
+          "battery_net": "Battery power",
           "battery_net_charge_positive": "The battery sensor is positive when charging",
-          "battery_charge": "Battery charging",
-          "battery_discharge": "Battery discharging",
           "battery_soc": "Battery charge level (%)",
-          "solar_kwh": "Solar energy (kWh)",
-          "grid_import_kwh": "Grid import energy (kWh)",
-          "grid_export_kwh": "Grid export energy (kWh)",
-          "battery_charge_kwh": "Battery charging energy (kWh)",
-          "battery_discharge_kwh": "Battery discharging energy (kWh)",
-          "home_kwh": "Home consumption energy (kWh)"
+          "home": "Home consumption"
         },
         "data_description": {
-          "home": "Leave empty to work it out from solar, grid and battery.",
-          "solar_kwh": "Used for each day's kWh. Leave empty to use your Energy dashboard's.",
-          "home_kwh": "Leave empty to use solar, grid and battery energy to work it out."
+          "solar": "What your panels make right now, in W or kW. It reads 0 at night.",
+          "grid_net": "One sensor for both directions. Home Assistant's usual way is positive when importing.",
+          "battery_net": "One sensor for both directions. Home Assistant's usual way is positive when discharging.",
+          "battery_soc": "Often called SoC or state of charge.",
+          "home": "Leave empty to work it out from solar, grid and battery."
+        },
+        "sections": {
+          "separate": {
+            "name": "My grid or battery has two sensors",
+            "description": "Use these instead of the single grid or battery sensor above, if import and export, or charging and discharging, are separate.",
+            "data": {
+              "grid_import": "Grid import",
+              "grid_export": "Grid export",
+              "battery_charge": "Battery charging",
+              "battery_discharge": "Battery discharging"
+            }
+          },
+          "daily": {
+            "name": "Daily totals in kWh (optional)",
+            "description": "Leave these empty to use your Energy dashboard's. If you choose your own, pick totals that keep going up, not ones named \"today\".",
+            "data": {
+              "solar_kwh": "Solar energy (kWh)",
+              "grid_import_kwh": "Grid import energy (kWh)",
+              "grid_export_kwh": "Grid export energy (kWh)",
+              "battery_charge_kwh": "Battery charging energy (kWh)",
+              "battery_discharge_kwh": "Battery discharging energy (kWh)",
+              "home_kwh": "Home consumption energy (kWh)"
+            },
+            "data_description": {
+              "home_kwh": "Leave empty to use solar, grid and battery energy to work it out."
+            }
+          }
+        }
+      },
+      "check": {
+        "title": "Does this look right?",
+        "description": "This is what your sensors say right now, as Watts Occurrin’ will show it:\n\n{readings}\n\nCompare it with your inverter's app. If the grid or battery is going the wrong way, change the sensors and use the switch under that one.",
+        "menu_options": {
+          "save": "Looks right, save",
+          "change": "Change the sensors",
+          "check": "Read them again"
         }
       }
     },
     "error": {
       "solar_required": "Choose your solar sensor.",
-      "grid_both": "Choose either one signed grid sensor or separate import and export sensors, not both.",
-      "battery_both": "Choose either one signed battery sensor or separate charge and discharge sensors, not both."
+      "grid_both": "Choose either one grid sensor or two separate ones, not both.",
+      "battery_both": "Choose either one battery sensor or two separate ones, not both.",
+      "resets_daily": "One of your daily totals starts again each day in a way Home Assistant miscounts. Choose the lifetime total instead, usually the same name without today or daily."
     }
   },
   "entity": {
     "sensor": {
-      "queued_minutes": { "name": "Minutes waiting to upload" },
-      "last_upload": { "name": "Last upload" },
-      "next_upload": { "name": "Next upload" },
+      "queued_minutes": {
+        "name": "Minutes waiting to upload"
+      },
+      "last_upload": {
+        "name": "Last upload"
+      },
+      "next_upload": {
+        "name": "Next upload"
+      },
       "upload_status": {
         "name": "Upload status",
         "state": {
