@@ -36,9 +36,23 @@ def test_every_known_inverter_is_found_whole() -> None:
         }
         other = by_name(("phone_battery_level", "%"), ("tv_power", "W"), ("pv_forecast_power", "W"))
         # The Sungrow YAML package shares its names with the integration, so it must not count twice.
-        assert guess([*sensors, *other]) == {**expected, **dict.fromkeys(layout.inverted, True)}, layout
+        make = {"inverter_make": layout.maker} if layout.maker else {}
+        assert guess([*sensors, *other]) == {**expected, **dict.fromkeys(layout.inverted, True), **make}, layout
         # A sign is only claimed for a sensor that is there.
         assert not layout.inverted or {"grid_net", "battery_net"} & layout.names.keys()
+
+
+def test_every_known_inverters_details_are_found() -> None:
+    for layout in LAYOUTS:
+        assert set(layout.details) <= {"export_limit", "battery_size", "battery_max_power", "inverter_rating"}
+        platform, entry_id = (layout.platforms[0], "one") if layout.platforms else (None, None)
+        for domain in ("sensor", "number"):
+            details = [
+                Sensor(f"{domain}.x1_{names[0]}", "kWh" if option == "battery_size" else "W", platform, entry_id)
+                for option, names in layout.details.items()
+            ]
+            found = guess([*inverter(layout), *details])
+            assert [found[option] for option in layout.details] == [sensor.entity_id for sensor in details], layout
 
 
 def test_two_inverters_are_left_to_the_owner() -> None:
@@ -79,6 +93,7 @@ async def test_an_integrations_own_names_survive_renaming_and_translation(hass: 
         "battery_net": "sensor.speicher",
         "battery_net_charge_positive": True,
         "battery_soc": "sensor.speicher_stand",
+        "inverter_make": "Huawei",
     }
 
 

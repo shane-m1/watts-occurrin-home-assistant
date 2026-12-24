@@ -60,6 +60,23 @@ ENERGY_OPTIONS: Final = (
     CONF_KWH_HOME,
 )
 
+# Optional details of the system itself, sent once a day (details.py).
+CONF_EXPORT_LIMIT: Final = "export_limit"
+CONF_BATTERY_SIZE: Final = "battery_size"
+CONF_BATTERY_MAX_POWER: Final = "battery_max_power"
+CONF_INVERTER_RATING: Final = "inverter_rating"
+CONF_INVERTER_MAKE: Final = "inverter_make"
+CONF_INVERTER_MODEL: Final = "inverter_model"
+
+DETAIL_OPTIONS: Final = (
+    CONF_EXPORT_LIMIT,
+    CONF_BATTERY_SIZE,
+    CONF_BATTERY_MAX_POWER,
+    CONF_INVERTER_RATING,
+    CONF_INVERTER_MAKE,
+    CONF_INVERTER_MODEL,
+)
+
 # The connector API links one inverter per account. Every Home Assistant install uses
 # the same serial, so reinstalling Home Assistant re-links without a conflict.
 VENDOR: Final = "homeassistant"

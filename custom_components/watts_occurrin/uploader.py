@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import WattsAuthError, WattsClient, WattsConnectionError, WattsError, WattsRateLimited
 from .const import DOMAIN, MAX_BATCH_SAMPLES, PUSH_INTERVAL, PUSH_OFFSET_SECONDS, RETENTION
+from .details import read_details
 from .meter import Meter
 from .samples import Reader, build_batch
 
@@ -52,6 +53,9 @@ class Uploader:
         # The local date (ISO) the past days' energy was last sent, and whether the API refused the energy.
         self.past_days_sent: str | None = None
         self.energy_refused = False
+        # The same for the system's details, sent after each start and once a day.
+        self.system_sent: str | None = None
+        self.system_refused = False
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self.queue: list[dict[str, Any]] = []
         # The last push the API may have stored (accepted, or no answer), and the API's own next allowed time.
@@ -197,11 +201,14 @@ class Uploader:
         # Once a day, and at the first push after installing or updating.
         past = self.past_days_sent is None or (self.past_days_sent != today and local.time() >= PAST_DAYS_FROM)
         energy = [] if self.energy_refused else await self.meter.async_read(past=past)
+        system, complete = None, False
+        if self.system_sent != today and not self.system_refused:
+            system, complete = read_details(self.hass, self.entry.options)
         # Saved before sending, so a restart mid-push still waits five minutes.
         self.last_push_at = now
         await self._store.async_save(self._data())
         try:
-            result = await self._async_send(samples, energy)
+            result = await self._async_send(samples, energy, system)
         except WattsRateLimited as error:
             # Nothing was stored: this push doesn't count, the API's time does.
             self.last_push_at = None
@@ -240,21 +247,31 @@ class Uploader:
         del self.queue[:consumed]
         if past and energy and not self.energy_refused:
             self.past_days_sent = today
+        if complete:
+            # Until every chosen sensor has answered, as after a restart, they go again with the next push.
+            self.system_sent = today
         self.server_next_push_at = now + PUSH_INTERVAL
         self.last_success_at = now
         self.last_error = None
         _LOGGER.debug("Pushed %s readings to Watts Occurrin’: %s", len(samples), result)
 
-    async def _async_send(self, samples: list[dict[str, Any]], energy: list[dict[str, Any]]) -> dict[str, Any]:
-        try:
-            return await self.client.push(samples, energy)
-        except WattsError as error:
-            if error.code != "invalid_energy":
-                raise
-        # Nothing was stored, so the readings can go straight away without it.
-        self.energy_refused = True
-        _LOGGER.warning("Watts Occurrin’ rejected the day's energy; sending readings without it until the next start")
-        return await self.client.push(samples)
+    async def _async_send(
+        self, samples: list[dict[str, Any]], energy: list[dict[str, Any]], system: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Push, leaving out an optional part the API refuses: nothing was stored, so the rest can go straight away."""
+        while True:
+            try:
+                return await self.client.push(samples, energy, system)
+            except WattsError as error:
+                if error.code == "invalid_energy" and energy:
+                    energy, self.energy_refused = [], True
+                    refused = "the day's energy"
+                elif error.code == "invalid_system" and system is not None:
+                    system, self.system_refused = None, True
+                    refused = "the system's details"
+                else:
+                    raise
+            _LOGGER.warning("Watts Occurrin’ rejected %s; sending readings without it until the next start", refused)
 
 
 def _parse(value: Any) -> datetime | None:

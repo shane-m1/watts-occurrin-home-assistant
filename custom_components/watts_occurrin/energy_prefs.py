@@ -13,6 +13,7 @@ from .const import (
     CONF_BATTERY_NET,
     CONF_BATTERY_NET_CHARGE_POSITIVE,
     CONF_BATTERY_SOC,
+    CONF_EXPORT_LIMIT,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_GRID_NET,
@@ -26,6 +27,7 @@ from .const import (
     CONF_SOLAR,
     ENERGY_OPTIONS,
 )
+from .details import read_value
 from .inverters import BATTERY_OPTIONS, GRID_OPTIONS, all_sensors, guess
 
 
@@ -184,7 +186,11 @@ def combine(dashboard: Mapping[str, Any], inverter: Mapping[str, Any]) -> dict[s
 
 async def async_suggest(hass: HomeAssistant) -> dict[str, Any]:
     """Suggestions from this Home Assistant's Energy dashboard, then from the sensors of inverters we know."""
-    return combine(suggest(await _async_preferences(hass)), guess(all_sensors(hass)))
+    found = combine(suggest(await _async_preferences(hass)), guess(all_sensors(hass)))
+    # No limit, or a limit of 0 that may just mean it isn't switched on, is for the owner to say.
+    if (limit := found.get(CONF_EXPORT_LIMIT)) and not read_value(hass, CONF_EXPORT_LIMIT, limit)[0]:
+        del found[CONF_EXPORT_LIMIT]
+    return found
 
 
 async def async_energy_sensors(hass: HomeAssistant) -> dict[str, list[str]]:

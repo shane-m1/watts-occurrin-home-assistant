@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -23,15 +24,21 @@ from .const import (
     CONF_API_URL,
     CONF_BATTERY_CHARGE,
     CONF_BATTERY_DISCHARGE,
+    CONF_BATTERY_MAX_POWER,
     CONF_BATTERY_NET,
     CONF_BATTERY_NET_CHARGE_POSITIVE,
+    CONF_BATTERY_SIZE,
     CONF_BATTERY_SOC,
     CONF_CODE,
+    CONF_EXPORT_LIMIT,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_GRID_NET,
     CONF_GRID_NET_EXPORT_POSITIVE,
     CONF_HOME,
+    CONF_INVERTER_MAKE,
+    CONF_INVERTER_MODEL,
+    CONF_INVERTER_RATING,
     CONF_KWH_BATTERY_CHARGE,
     CONF_KWH_BATTERY_DISCHARGE,
     CONF_KWH_GRID_EXPORT,
@@ -42,6 +49,7 @@ from .const import (
     CONF_SESSION_TOKEN,
     CONF_SOLAR,
     DEFAULT_API_URL,
+    DETAIL_OPTIONS,
     DOMAIN,
     ENERGY_OPTIONS,
     NAME,
@@ -56,6 +64,16 @@ ENERGY = tuple(ENERGY_UNITS)
 POWER_OR_ENERGY = POWER + ENERGY
 BATTERY = ("%",)
 TOGGLE = selector.BooleanSelector()
+TEXT = selector.TextSelector()
+
+
+@dataclass(frozen=True)
+class Setting:
+    """A field for one value that seldom changes, from a sensor or a number setting in these units."""
+
+    units: tuple[str, ...]
+
+
 DAILY_NAME = re.compile(r"(?<![a-z])(today|daily|day)(?![a-z])")
 
 # (option, what it reads), in the order the form shows them: what most people need, then two closed sections.
@@ -83,6 +101,14 @@ SECTIONS: dict[str, tuple[tuple[str, Any], ...]] = {
         (CONF_KWH_BATTERY_DISCHARGE, ENERGY),
         (CONF_KWH_HOME, ENERGY),
     ),
+    "details": (
+        (CONF_EXPORT_LIMIT, Setting(POWER)),
+        (CONF_BATTERY_SIZE, Setting(ENERGY)),
+        (CONF_BATTERY_MAX_POWER, Setting(POWER)),
+        (CONF_INVERTER_MAKE, TEXT),
+        (CONF_INVERTER_MODEL, TEXT),
+        (CONF_INVERTER_RATING, Setting(POWER)),
+    ),
 }
 
 
@@ -107,6 +133,19 @@ def sensor_selector(hass: HomeAssistant, units: tuple[str, ...], chosen: list[st
     )
 
 
+def setting_selector(hass: HomeAssistant, units: tuple[str, ...], chosen: str | None) -> selector.EntitySelector:
+    """A list of the sensors and number settings in these units, and the one already chosen."""
+    return selector.EntitySelector(
+        selector.EntitySelectorConfig(
+            include_entities=[
+                state.entity_id
+                for state in hass.states.async_all(("sensor", "number"))
+                if state.entity_id == chosen or state.attributes.get("unit_of_measurement") in units
+            ]
+        )
+    )
+
+
 def _fields(hass: HomeAssistant, fields: tuple[tuple[str, Any], ...], values: Mapping[str, Any]) -> vol.Schema:
     """Some of the form's fields, pre-filled with values that still exist."""
     schema: dict[Any, Any] = {}
@@ -115,10 +154,18 @@ def _fields(hass: HomeAssistant, fields: tuple[tuple[str, Any], ...], values: Ma
         if units is TOGGLE:
             schema[vol.Optional(key, default=bool(value))] = TOGGLE
             continue
+        if units is TEXT:
+            schema[vol.Optional(key, description={"suggested_value": value})] = TEXT
+            continue
         if units is ENERGY:
             value = [sensor for sensor in value or [] if hass.states.get(sensor)]
         elif value and hass.states.get(value) is None:
             value = None
+        if isinstance(units, Setting):
+            schema[vol.Optional(key, description={"suggested_value": value})] = setting_selector(
+                hass, units.units, value
+            )
+            continue
         marker = vol.Required if key == CONF_SOLAR else vol.Optional
         chosen = value if isinstance(value, list) else [value]
         schema[marker(key, description={"suggested_value": value})] = sensor_selector(hass, units, chosen)
@@ -280,6 +327,8 @@ class WattsConfigFlow(SensorSteps, ConfigFlow, domain=DOMAIN):
     """Add Watts Occurrin’."""
 
     VERSION = 1
+    # 2: the owner has seen the system details, so an empty one is their choice.
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         """Start empty."""
@@ -399,7 +448,13 @@ class WattsOptionsFlow(SensorSteps, OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The same sensor form, filled in with the current choices."""
-        return await self._async_choose("init", user_input, self.config_entry.options)
+        values = self.config_entry.options
+        if user_input is None and self.config_entry.minor_version < WattsConfigFlow.MINOR_VERSION:
+            # Set up before there were system details: fill them in for the owner to check.
+            found = await async_suggest(self.hass)
+            if found.get(CONF_SOLAR) == values.get(CONF_SOLAR):
+                values = {**{key: found[key] for key in DETAIL_OPTIONS if key in found}, **values}
+        return await self._async_choose("init", user_input, values)
 
     async def async_step_change(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Back to the form, as it was filled in."""
@@ -407,4 +462,5 @@ class WattsOptionsFlow(SensorSteps, OptionsFlow):
 
     async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Everything looked right."""
+        self.hass.config_entries.async_update_entry(self.config_entry, minor_version=WattsConfigFlow.MINOR_VERSION)
         return self.async_create_entry(data=self._chosen)

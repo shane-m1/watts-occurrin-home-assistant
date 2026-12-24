@@ -19,6 +19,7 @@ from .const import (
     CONF_HOME,
     CONF_SOLAR,
 )
+from .details import describe, read_details
 from .meter import Meter
 from .samples import Reader, is_energy_unit
 
@@ -76,4 +77,6 @@ async def async_preview(hass: HomeAssistant, options: Mapping[str, Any]) -> str:
     today = next(iter(await Meter(hass, options).async_read(past=False)), {})
     if kwh := ", ".join(f"{today[key]:.1f} kWh {word}" for key, word in _TODAY if key in today):
         lines.append(f"**Today so far**: {kwh}")
+    if details := describe(read_details(hass, options)[0]):
+        lines.append(f"**Your system**: {details}")
     return "\n".join(f"- {line}" for line in lines)
