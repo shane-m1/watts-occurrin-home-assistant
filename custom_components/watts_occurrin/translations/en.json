@@ -60,9 +60,17 @@
           }
         }
       },
+      "nothing_found": {
+        "title": "We couldn't find your solar sensor",
+        "description": "Your Energy dashboard has no solar panels in it, and we found no inverter we know, or more than one.\n\nIf Home Assistant has just restarted, your inverter's sensors may not be back yet. Wait a minute, then look again.",
+        "menu_options": {
+          "sensors": "Look again",
+          "find_solar": "Choose the sensors myself"
+        }
+      },
       "find_solar": {
         "title": "Find your solar sensor",
-        "description": "We couldn't tell which sensor is your solar power, because your Energy dashboard has no solar panels in it and we found no inverter we know, or more than one. In the first box, type **pv**, **solar** or your inverter's make, and pick the one in W or kW for what your panels make right now. It reads 0 at night. That's the only one you need; you can add the rest later.\n\nOr add your panels to the Energy dashboard first (Settings > Dashboards > Energy), then start again and we'll fill this in.",
+        "description": "In the first box, type **pv**, **solar** or your inverter's make, and pick the one in W or kW for what your panels make right now. It reads 0 at night. That's the only one you need; you can add the rest later.",
         "data": {
           "solar": "Solar power",
           "grid_net": "Grid power",
@@ -123,6 +131,9 @@
           "code": "Connection code"
         }
       }
+    },
+    "progress": {
+      "look": "**Home Assistant has just restarted.** Your inverter's sensors are coming back online, which can take up to two minutes. We'll carry on as soon as they're ready."
     },
     "error": {
       "insecure_address": "The API address has to start with https://.",

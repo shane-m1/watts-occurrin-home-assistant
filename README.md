@@ -24,7 +24,7 @@ Needs Home Assistant 2025.3 or later.
 
 1. Settings > Devices & services > **Add integration** > **Watts Occurrin’**.
 2. In the Watts Occurrin’ app, open **My system > Home Assistant** and choose **Get a connection code**. Type it into Home Assistant within 10 minutes. There's no password: the code gives Home Assistant an upload-only session for one year, and works once.
-3. Choose your sensors. They're filled in from your Energy dashboard, then from your inverter's own sensors if we know its integration (see below). If the first box is empty, type **pv**, **solar** or your inverter's make in the first box to find yours:
+3. Choose your sensors. They're filled in from your Energy dashboard, then from your inverter's own sensors if we know its integration (see below). Just after a restart it waits up to two minutes for sensors to come back. If it finds nothing you can look again, or choose them yourself: type **pv**, **solar** or your inverter's make in the first box to find yours:
    - **Solar power** (required).
    - **Grid**: one signed power sensor (positive when importing, which is Home Assistant's convention; tick the box if yours is positive when exporting), or separate import and export sensors, under **My grid or battery has two sensors**.
    - **Battery**: one signed power sensor (positive when discharging; tick the box if yours is positive when charging), or separate charge and discharge sensors, plus the charge level in %.
@@ -44,7 +44,8 @@ To change sensors later: Settings > Devices & services > Watts Occurrin’ > **C
 
 - Every sensor is read once a minute, on the minute. Each finished five minutes is sent as an average (the battery's level as it ended), and the newest reading as it is.
 - Today's kWh so far goes with every batch, from Home Assistant's own statistics plus what the sensor has counted since. The past 30 days go once when you install or update, then once a day after 00:15.
-- One batch is sent every five minutes, 10 seconds after each five-minute boundary (12:00:10, 12:05:10, …). The Watts Occurrin’ API accepts one push per account every five minutes, and the integration never sends two pushes that the API might have stored less than five minutes apart. That holds across restarts, because the time of each push is saved before it is sent.
+- The first batch goes as soon as you finish setting up. The next goes at the first five-minute boundary at least five minutes later (so up to nine minutes), with every reading in between.
+- After that, one batch is sent every five minutes, 10 seconds after each five-minute boundary (12:00:10, 12:05:10, …). The Watts Occurrin’ API accepts one push per account every five minutes, and the integration never sends two pushes that the API might have stored less than five minutes apart. That holds across restarts, because the time of each push is saved before it is sent.
 - If the API answers 429, nothing was stored. The integration keeps the readings and waits for the time the API gives (`nextPushAt` or `Retry-After`). If that's within a minute, it pushes then; otherwise at the next five-minute slot.
 - If Home Assistant or the internet is down, or the API has a problem, readings stay queued (in `.storage/watts_occurrin.<entry id>`, kept across restarts, up to 30 days) and go out oldest first, up to 500 readings per push, one push every five minutes. The API keeps one value per reading for each five-minute slot, so the integration sends just those: a day's backlog clears in about four pushes, 20 minutes.
 - If the connection is signed out (for example after **Sign out** or after a year), uploads stop, readings keep queuing, and Home Assistant asks for a new connection code.

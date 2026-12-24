@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -13,6 +15,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 from .api import WattsClient, WattsConnectionError, WattsError
 from .const import (
@@ -168,6 +171,40 @@ def validate_sensors(hass: HomeAssistant, values: Mapping[str, Any]) -> dict[str
     return errors
 
 
+# Some sensors only come back a minute or two after a restart (Predbat's, or anything over MQTT), and installing
+# this integration takes one.
+JUST_STARTED = timedelta(minutes=5)
+LOOK_EVERY_SECONDS = 2
+LOOK_FOR_SECONDS = 120
+# One inverter's sensors come back a few at a time: this long with nothing new means they are all here.
+SETTLED_SECONDS = 16
+
+
+def just_started(hass: HomeAssistant) -> bool:
+    """Whether Home Assistant itself started a moment ago: every state is as old as that at most."""
+    oldest = min((state.last_changed for state in hass.states.async_all()), default=None)
+    return oldest is None or dt_util.utcnow() - oldest < JUST_STARTED
+
+
+async def pause(seconds: float) -> None:
+    """Its own name, so tests can skip the wait."""
+    await asyncio.sleep(seconds)
+
+
+async def wait_for_sensors(hass: HomeAssistant, show: Callable[[float], None]) -> None:
+    """Until there is a solar sensor to suggest and the suggestions stop growing, or it has taken too long."""
+    found: dict[str, Any] = {}
+    steady = 0
+    for waited in range(LOOK_EVERY_SECONDS, LOOK_FOR_SECONDS + 1, LOOK_EVERY_SECONDS):
+        await pause(LOOK_EVERY_SECONDS)
+        show(waited / LOOK_FOR_SECONDS)
+        latest = await async_suggest(hass)
+        steady = steady + LOOK_EVERY_SECONDS if latest == found else 0
+        found = latest
+        if found.get(CONF_SOLAR) and steady >= SETTLED_SECONDS:
+            return
+
+
 def is_safe_address(api_url: str) -> bool:
     """HTTPS, or plain HTTP to this machine for development: the session token goes there."""
     url = urlsplit(api_url)
@@ -248,6 +285,7 @@ class WattsConfigFlow(SensorSteps, ConfigFlow, domain=DOMAIN):
         """Start empty."""
         self._data: dict[str, Any] = {}
         self._title = NAME
+        self._looking: asyncio.Task[None] | None = None
 
     @staticmethod
     @callback
@@ -281,7 +319,7 @@ class WattsConfigFlow(SensorSteps, ConfigFlow, domain=DOMAIN):
                     CONF_OWNER_ID: session["ownerId"],
                 }
                 self._title = (status.get("profile") or {}).get("displayName") or NAME
-                return await self.async_step_sensors()
+                return await self.async_step_look()
         return self.async_show_form(
             step_id="user",
             data_schema=self._code_schema(),
@@ -289,16 +327,36 @@ class WattsConfigFlow(SensorSteps, ConfigFlow, domain=DOMAIN):
             description_placeholders={"app_url": APP_URL},
         )
 
+    async def async_step_look(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Give sensors time to come back when Home Assistant has only just started."""
+        if self._looking is None:
+            if not just_started(self.hass):
+                return await self.async_step_sensors()
+            self._looking = self.hass.async_create_task(
+                wait_for_sensors(self.hass, self.async_update_progress), "watts_occurrin look"
+            )
+        if not self._looking.done():
+            return self.async_show_progress(step_id="look", progress_action="look", progress_task=self._looking)
+        self._looking = None
+        return self.async_show_progress_done(next_step_id="sensors")
+
     async def async_step_sensors(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Pick the sensors to share, suggested from the Energy dashboard."""
-        values = {} if user_input is not None else await async_suggest(self.hass)
-        # With nothing to suggest, say why, and how to find it.
-        step_id = "sensors" if user_input is not None or values.get(CONF_SOLAR) else "find_solar"
-        return await self._async_choose(step_id, user_input, values)
+        """Pick the sensors to share, suggested from the Energy dashboard and the inverter."""
+        if user_input is not None:
+            return await self._async_choose("sensors", user_input, {})
+        values = await async_suggest(self.hass)
+        if not values.get(CONF_SOLAR):
+            return await self.async_step_nothing_found()
+        return await self._async_choose("sensors", None, values)
+
+    async def async_step_nothing_found(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Look again, or choose without suggestions."""
+        return self.async_show_menu(step_id="nothing_found", menu_options=["sensors", "find_solar"])
 
     async def async_step_find_solar(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The same form, with help for finding the solar sensor."""
-        return await self.async_step_sensors(user_input)
+        values = {} if user_input is not None else await async_suggest(self.hass)
+        return await self._async_choose("find_solar", user_input, values)
 
     async def async_step_change(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Back to the form, as it was filled in."""

@@ -15,17 +15,25 @@ from custom_components.watts_occurrin.const import DEFAULT_API_URL, DOMAIN
 from .conftest import OWNER, TOKEN
 
 START = datetime(2026, 12, 19, 12, 0, 30, tzinfo=UTC)
+ENTRY_ID = "test1"
 OPTIONS = {"solar": "sensor.pv_power", "grid_net": "sensor.grid_power", "battery_soc": "sensor.bat_soc"}
 
 
 @pytest.fixture
-async def entry(hass: HomeAssistant, watts, freezer: FrozenDateTimeFactory) -> MockConfigEntry:
-    freezer.move_to(START)
+async def entry(hass: HomeAssistant, watts, freezer: FrozenDateTimeFactory, hass_storage) -> MockConfigEntry:
+    """An installation that has uploaded before, so the five-minute slots just carry on."""
+    hass_storage[f"{DOMAIN}.{ENTRY_ID}"] = {"version": 1, "data": {"last_success_at": "2026-12-19T11:00:10+00:00"}}
+    return await set_up(hass, freezer, START)
+
+
+async def set_up(hass: HomeAssistant, freezer: FrozenDateTimeFactory, when: datetime) -> MockConfigEntry:
+    freezer.move_to(when)
     hass.states.async_set("sensor.pv_power", "3210", {"unit_of_measurement": "W"})
     hass.states.async_set("sensor.grid_power", "-1500", {"unit_of_measurement": "W"})
     hass.states.async_set("sensor.bat_soc", "63", {"unit_of_measurement": "%"})
     entry = MockConfigEntry(
         domain=DOMAIN,
+        entry_id=ENTRY_ID,
         unique_id=OWNER,
         title="Sunny Side",
         options=OPTIONS,
@@ -33,7 +41,7 @@ async def entry(hass: HomeAssistant, watts, freezer: FrozenDateTimeFactory) -> M
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     return entry
 
 
@@ -175,3 +183,32 @@ async def test_setup_explains_an_account_linked_to_fox(hass: HomeAssistant, watt
     await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert "Disconnect it under My system" in entry.reason
+
+
+async def test_the_first_readings_go_straight_after_set_up(hass: HomeAssistant, watts, freezer) -> None:
+    now = datetime(2026, 12, 19, 12, 2, 30, tzinfo=UTC)
+    entry = await set_up(hass, freezer, now)
+    assert [at for at, _ in watts.pushes] == [now]
+    assert {"metric": "generationKw", "value": 3.21, "at": "2026-12-19T12:02:00Z"} in watts.pushes[0][1]
+    assert hass.states.get("sensor.watts_occurrin_upload_status").state == "ok"
+
+    # 12:05 is too soon, so it waits for 12:10 without asking, and nothing in between is lost.
+    await run_minutes(hass, freezer, 14)
+    assert [at for at, _ in watts.pushes[1:]] == [datetime(2026, 12, 19, 12, m, 10, tzinfo=UTC) for m in (10, 15)]
+    assert watts.refused == []
+    sent = {s["at"][11:16] for _, samples in watts.pushes for s in samples if s["metric"] == "generationKw"}
+    assert {"12:04", "12:09", "12:14"} <= sent
+
+    # Not again after a restart.
+    pushes = len(watts.pushes)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(watts.pushes) == pushes
+
+
+async def test_a_refused_first_push_goes_at_the_next_allowed_slot(hass: HomeAssistant, watts, freezer) -> None:
+    watts.last_push_at = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
+    await set_up(hass, freezer, datetime(2026, 12, 19, 12, 2, 30, tzinfo=UTC))
+    assert watts.pushes == [] and len(watts.refused) == 1
+    await run_minutes(hass, freezer, 4)
+    assert [at for at, _ in watts.pushes] == [datetime(2026, 12, 19, 12, 5, 10, tzinfo=UTC)]
