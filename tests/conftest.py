@@ -38,6 +38,8 @@ class FakeWatts:
         self.refused: list[Any] = []
         self.energy: list[Any] = []
         self.refuse_energy = False
+        self.system: list[Any] = []
+        self.refuse_system = False
         self.signed_out = False
 
     def reply(self, method, url, status=200, body=None, headers=None):
@@ -89,6 +91,8 @@ class FakeWatts:
             assert 1 <= len(data["samples"]) <= 500
             if self.refuse_energy and "energy" in data:
                 return self.reply(method, url, 400, {"error": "invalid_energy"})
+            if self.refuse_system and "system" in data:
+                return self.reply(method, url, 400, {"error": "invalid_system"})
             if self.last_push_at and now - self.last_push_at < timedelta(minutes=5):
                 wait = self.last_push_at + timedelta(minutes=5) - now
                 seconds = int(wait.total_seconds() + 0.999)
@@ -109,6 +113,7 @@ class FakeWatts:
                 return self.reply(method, url, 500, {"error": "internal_error"})
             self.pushes.append((now, data["samples"]))
             self.energy.append(data.get("energy"))
+            self.system.append(data.get("system"))
             return self.reply(method, url, 200, {"accepted": len(data["samples"]), "ignored": 0})
         raise AssertionError(f"unexpected {method} {path}")
 

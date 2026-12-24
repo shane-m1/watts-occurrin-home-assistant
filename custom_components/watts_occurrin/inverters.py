@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
@@ -21,11 +22,14 @@ from .const import (
     CONF_BATTERY_DISCHARGE,
     CONF_BATTERY_NET,
     CONF_BATTERY_NET_CHARGE_POSITIVE,
+    CONF_BATTERY_SIZE,
     CONF_BATTERY_SOC,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_GRID_NET,
     CONF_GRID_NET_EXPORT_POSITIVE,
+    CONF_INVERTER_MAKE,
+    CONF_INVERTER_MODEL,
     CONF_KWH_BATTERY_CHARGE,
     CONF_KWH_BATTERY_DISCHARGE,
     CONF_KWH_GRID_EXPORT,
@@ -46,11 +50,18 @@ class Sensor:
     entry_id: str | None = None
     # The integration's own names for it, which stay when the owner renames it or uses another language.
     keys: tuple[str, ...] = ()
+    # The model of the device it belongs to.
+    model: str | None = None
 
     @property
     def object_id(self) -> str:
         """The entity id without its domain."""
         return self.entity_id.split(".", 1)[1]
+
+    @property
+    def is_reading(self) -> bool:
+        """A sensor, rather than a setting that can be changed."""
+        return self.entity_id.startswith("sensor.")
 
 
 @dataclass(frozen=True)
@@ -62,6 +73,11 @@ class Layout:
     platforms: tuple[str, ...] = ()
     # The switches to turn on, where a sensor is the other way round from Home Assistant's.
     inverted: tuple[str, ...] = ()
+    # The names of its export limit, battery size and inverter rating. These can be settings ("number") too.
+    details: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    maker: str | None = None
+    # The sensor whose device model is the inverter's, by name or option.
+    model_from: str | None = None
 
 
 def _names(**names: str) -> dict[str, tuple[str, ...]]:
@@ -83,7 +99,12 @@ LAYOUTS: tuple[Layout, ...] = (
             battery_charge_kwh="chargeenergytotal",
             battery_discharge_kwh="dischargeenergytotal",
             home_kwh="loads",
-        )
+        ),
+        details=_names(
+            export_limit="setting_exportlimit", battery_size="battery_capacity", inverter_rating="inverter_capacity"
+        ),
+        maker="Fox ESS",
+        model_from="info",
     ),
     # Fox ESS cloud (macxq/foxess-ha).
     Layout(
@@ -103,6 +124,7 @@ LAYOUTS: tuple[Layout, ...] = (
             home_kwh="load",
         ),
         ("foxess",),
+        maker="Fox ESS",
     ),
     # Fox ESS Modbus (nathanmarlor/foxess_modbus). Its Grid CT is split into two already.
     Layout(
@@ -122,6 +144,9 @@ LAYOUTS: tuple[Layout, ...] = (
             home_kwh="load_power_total load_energy_total",
         ),
         ("foxess_modbus",),
+        details=_names(export_limit="export_power_limit"),
+        maker="Fox ESS",
+        model_from="solar",
     ),
     # GivEnergy through GivTCP, which publishes over MQTT.
     Layout(
@@ -139,7 +164,9 @@ LAYOUTS: tuple[Layout, ...] = (
             battery_charge_kwh="battery_charge_energy_total_kwh",
             battery_discharge_kwh="battery_discharge_energy_total_kwh",
             home_kwh="load_energy_total_kwh",
-        )
+        ),
+        details=_names(export_limit="export_power_limit", battery_size="battery_capacity_kwh"),
+        maker="GivEnergy",
     ),
     # GivEnergy (cdpuk/givenergy-local). The grid is named for export; the battery is positive when discharging.
     Layout(
@@ -155,6 +182,7 @@ LAYOUTS: tuple[Layout, ...] = (
         ),
         ("givenergy_local",),
         (CONF_GRID_NET_EXPORT_POSITIVE,),
+        maker="GivEnergy",
     ),
     # SolaX, Solis, Sofar, Growatt and others over Modbus (wills106/homeassistant-solax-modbus).
     Layout(
@@ -173,6 +201,7 @@ LAYOUTS: tuple[Layout, ...] = (
         ),
         ("solax_modbus",),
         (CONF_BATTERY_NET_CHARGE_POSITIVE,),
+        details=_names(export_limit="export_control_user_limit", battery_size="battery_install_capacity"),
     ),
     # Huawei (wlcrs/huawei_solar). Huawei's Modbus document: the meter is positive when exporting, the battery
     # when charging.
@@ -190,6 +219,14 @@ LAYOUTS: tuple[Layout, ...] = (
         ),
         ("huawei_solar",),
         (CONF_GRID_NET_EXPORT_POSITIVE, CONF_BATTERY_NET_CHARGE_POSITIVE),
+        details=_names(
+            export_limit="emma_maximum_feed_grid_power_watt",
+            battery_size="storage_rated_capacity",
+            battery_max_power="storage_maximum_discharge_power",
+            inverter_rating="rated_power",
+        ),
+        maker="Huawei",
+        model_from="solar",
     ),
     # Sigenergy (TypQxQ/Sigenergy-Local-Modbus): the grid is positive when buying, the battery when charging.
     Layout(
@@ -208,6 +245,13 @@ LAYOUTS: tuple[Layout, ...] = (
         ),
         ("sigen",),
         (CONF_BATTERY_NET_CHARGE_POSITIVE,),
+        details=_names(
+            export_limit="plant_grid_point_maximum_export_limitation",
+            battery_size="plant_ess_rated_energy_capacity",
+            battery_max_power="plant_ess_rated_discharging_power",
+            inverter_rating="inverter_rated_active_power",
+        ),
+        maker="Sigenergy",
     ),
     # Sungrow hybrids (mkaiser), as the integration and, by name alone, as its older YAML package.
     *(
@@ -228,6 +272,8 @@ LAYOUTS: tuple[Layout, ...] = (
                 home_kwh="total_consumed_energy",
             ),
             platforms,
+            details=_names(battery_size="battery_capacity_high_precision", inverter_rating="inverter_rated_output"),
+            maker="Sungrow",
         )
         for platforms in (("sungrow_modbus",), ())
     ),
@@ -247,6 +293,8 @@ LAYOUTS: tuple[Layout, ...] = (
             home_kwh="lifetime_consumption",
         ),
         ("enphase_envoy",),
+        details=_names(battery_size="aggregated_max_capacity"),
+        maker="Enphase",
     ),
     # SolarEdge cloud: Home Assistant turns its sensors to importing and discharging positive.
     Layout(
@@ -258,11 +306,14 @@ LAYOUTS: tuple[Layout, ...] = (
             home="power_consumption",
         ),
         ("solaredge",),
+        maker="SolarEdge",
     ),
     # SolarEdge Modbus Multi's system sensors, which it only makes where there is no battery.
     Layout(
         _names(solar="power_solar_generation", grid_import="power_grid_load", grid_export="power_pv_grid"),
         ("solaredge_modbus_multi",),
+        details=_names(export_limit="site_limit"),
+        maker="SolarEdge",
     ),
     # Tesla Powerwall on the local network: positive when importing and discharging.
     Layout(
@@ -280,6 +331,8 @@ LAYOUTS: tuple[Layout, ...] = (
             home_kwh="load_import",
         ),
         ("powerwall",),
+        details=_names(battery_size="battery_capacity"),
+        maker="Tesla",
     ),
     # Tesla through its cloud: the same signs. These kWh start again each day, and say so.
     Layout(
@@ -297,6 +350,7 @@ LAYOUTS: tuple[Layout, ...] = (
             home_kwh="total_home_usage",
         ),
         ("tesla_fleet", "teslemetry", "tessie"),
+        maker="Tesla",
     ),
     # GoodWe: the grid is positive when exporting, the battery when discharging.
     Layout(
@@ -314,6 +368,9 @@ LAYOUTS: tuple[Layout, ...] = (
         ),
         ("goodwe",),
         (CONF_GRID_NET_EXPORT_POSITIVE,),
+        details=_names(export_limit="grid_export_limit"),
+        maker="GoodWe",
+        model_from="solar",
     ),
     Layout(
         _names(
@@ -329,6 +386,7 @@ LAYOUTS: tuple[Layout, ...] = (
             battery_discharge_kwh="storage_energy_discharged_total",
         ),
         ("fronius",),
+        maker="Fronius",
     ),
     # Growatt's hybrids. The simpler models only report solar.
     Layout(
@@ -348,6 +406,7 @@ LAYOUTS: tuple[Layout, ...] = (
             home_kwh="mix_load_consumption_lifetime",
         ),
         ("growatt_server",),
+        maker="Growatt",
     ),
     Layout(
         _names(
@@ -361,6 +420,7 @@ LAYOUTS: tuple[Layout, ...] = (
             battery_discharge_kwh="tlx_all_batteries_discharge_total",
         ),
         ("growatt_server",),
+        maker="Growatt",
     ),
     Layout(
         _names(
@@ -377,6 +437,7 @@ LAYOUTS: tuple[Layout, ...] = (
             battery_discharge_kwh="battery_discharge_total",
         ),
         ("sma",),
+        maker="SMA",
     ),
     # Sunsynk cloud, and Deye, Sunsynk, Solis and Sofar through Solarman (davidrapan/ha-solarman). Neither says
     # which way round its grid and battery sensors are, so the owner picks those.
@@ -393,6 +454,7 @@ LAYOUTS: tuple[Layout, ...] = (
             home_kwh="load_energy_total",
         ),
         ("sunsynk",),
+        maker="Sunsynk",
     ),
     Layout(
         _names(
@@ -430,7 +492,7 @@ _SOC_NAME = re.compile(r"(?<![a-z])(battery_)?(soc|state_of_charge|battery_level
 def _allowed(option: str) -> Iterable[str]:
     if option == CONF_BATTERY_SOC:
         return ("%",)
-    return ENERGY_UNITS if option in ENERGY_OPTIONS else POWER_UNITS
+    return ENERGY_UNITS if option in ENERGY_OPTIONS or option == CONF_BATTERY_SIZE else POWER_UNITS
 
 
 def _match(sensors: list[Sensor], option: str, names: tuple[str, ...]) -> Sensor | None:
@@ -442,6 +504,26 @@ def _match(sensors: list[Sensor], option: str, names: tuple[str, ...]) -> Sensor
         if len(found) == 1:
             return found[0]
     return None
+
+
+def _details(layout: Layout, group: list[Sensor], solar: Sensor | None) -> dict[str, Any]:
+    """The system's details from one inverter's sensors and settings, a sensor first where it is both."""
+    readings = [s for s in group if s.is_reading]
+    settings = [s for s in group if not s.is_reading]
+    found: dict[str, Any] = {}
+    for option, names in layout.details.items():
+        if sensor := _match(readings, option, names) or _match(settings, option, names):
+            found[option] = sensor.entity_id
+    if layout.maker:
+        found[CONF_INVERTER_MAKE] = layout.maker
+    if layout.model_from == CONF_SOLAR:
+        model = solar.model if solar else None
+    else:
+        model = next((s.model for s in readings if s.object_id.endswith(f"_{layout.model_from}")), None)
+    if model:
+        # Fox ESS Modbus adds how it is wired: "H1 - AUX".
+        found[CONF_INVERTER_MODEL] = model.split(" - ")[0].strip()
+    return found
 
 
 def _options(layout: Layout, matched: Mapping[str, Sensor | None]) -> dict[str, Any]:
@@ -475,12 +557,15 @@ def _known(sensors: list[Sensor]) -> list[dict[str, Any]]:
                 if sensor.platform in layout.platforms:
                     groups.setdefault(sensor.entry_id, []).append(sensor)
             for group in groups.values():
-                found = _options(layout, {o: _match(group, o, names) for o, names in layout.names.items()})
+                readings = [s for s in group if s.is_reading]
+                matched = {o: _match(readings, o, names) for o, names in layout.names.items()}
+                found = _options(layout, matched)
                 if CONF_SOLAR in found:
-                    inverters.append(found)
+                    inverters.append({**found, **_details(layout, group, matched[CONF_SOLAR])})
             continue
         # A platform with its own table is already looked at.
-        by_id = {s.object_id: s for s in sensors if s.platform not in tabled}
+        untabled = [s for s in sensors if s.platform not in tabled]
+        by_id = {s.object_id: s for s in untabled if s.is_reading}
         (name,) = layout.names[CONF_SOLAR]
         for object_id in by_id:
             if object_id != name and not object_id.endswith(f"_{name}"):
@@ -496,7 +581,8 @@ def _known(sensors: list[Sensor]) -> list[dict[str, Any]]:
             )
             # Names alone are less sure, so its grid sensors have to be there too.
             if CONF_SOLAR in found and any(option in found for option in GRID_OPTIONS):
-                inverters.append(found)
+                group = [s for s in untabled if s.object_id.startswith(prefix)]
+                inverters.append({**found, **_details(layout, group, by_id[object_id])})
     return inverters
 
 
@@ -511,7 +597,7 @@ def guess(sensors: Iterable[Sensor]) -> dict[str, Any]:
     solar = [
         s
         for s in sensors
-        if s.unit in POWER_UNITS and "forecast" not in s.object_id and _SOLAR_NAME.search(s.object_id)
+        if s.is_reading and s.unit in POWER_UNITS and "forecast" not in s.object_id and _SOLAR_NAME.search(s.object_id)
     ]
     if len(solar) != 1:
         return {}
@@ -521,7 +607,8 @@ def guess(sensors: Iterable[Sensor]) -> dict[str, Any]:
         levels = [
             s.entity_id
             for s in sensors
-            if s.unit == "%"
+            if s.is_reading
+            and s.unit == "%"
             and s.object_id.startswith(device)
             and _SOC_NAME.fullmatch(s.object_id.removeprefix(device))
         ]
@@ -531,11 +618,13 @@ def guess(sensors: Iterable[Sensor]) -> dict[str, Any]:
 
 
 def all_sensors(hass: HomeAssistant) -> list[Sensor]:
-    """Every sensor that is running, with the names its integration gave it."""
+    """Every sensor and number setting that is running, with the names its integration gave it."""
     registry = er.async_get(hass)
+    devices = dr.async_get(hass)
     sensors = []
-    for state in hass.states.async_all("sensor"):
+    for state in hass.states.async_all(("sensor", "number")):
         entry = registry.async_get(state.entity_id)
+        device = devices.async_get(entry.device_id) if entry and entry.device_id else None
         names = (entry.translation_key, entry.original_name, str(entry.unique_id)) if entry else ()
         sensors.append(
             Sensor(
@@ -544,6 +633,8 @@ def all_sensors(hass: HomeAssistant) -> list[Sensor]:
                 entry.platform if entry else None,
                 entry.config_entry_id if entry else None,
                 tuple(slugify(name) for name in names if name),
+                # Predbat has no device, and says the inverter's model on a sensor.
+                device.model if device else state.attributes.get("deviceType"),
             )
         )
     return sensors

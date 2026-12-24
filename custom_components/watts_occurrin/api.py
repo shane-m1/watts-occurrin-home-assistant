@@ -117,11 +117,18 @@ class WattsClient:
             "POST", "/connector/link", {"vendor": VENDOR, "serial": SERIAL, "model": "Home Assistant"}
         )
 
-    async def push(self, samples: list[dict[str, Any]], energy: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-        """Send one batch of readings, and each day's kWh where the meters are known."""
+    async def push(
+        self,
+        samples: list[dict[str, Any]],
+        energy: list[dict[str, Any]] | None = None,
+        system: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Send one batch of readings, each day's kWh where the meters are known, and the system's details."""
         body: dict[str, Any] = {"serial": SERIAL, "samples": samples}
         if energy:
             body["energy"] = energy
+        if system is not None:
+            body["system"] = system
         return await self._call("POST", "/connector/readings", body)
 
     async def sign_out(self) -> None:

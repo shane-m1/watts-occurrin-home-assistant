@@ -57,6 +57,23 @@
             "data_description": {
               "home_kwh": "Leave empty to use solar, grid and battery energy to work it out."
             }
+          },
+          "details": {
+            "name": "System details (optional)",
+            "description": "These fill in My system in the app, so you don't have to. They take the place of what you typed there. Leave out anything your inverter doesn't show.",
+            "data": {
+              "export_limit": "Export limit",
+              "battery_size": "Battery size (kWh)",
+              "battery_max_power": "Battery power, the most it can give",
+              "inverter_make": "Inverter make",
+              "inverter_model": "Inverter model",
+              "inverter_rating": "Inverter rating, the most it can put out"
+            },
+            "data_description": {
+              "export_limit": "The most your home may send to the grid. If your inverter has a switch for this limit, choose it only when that is on.",
+              "battery_size": "The whole battery's size, not what's left in it.",
+              "inverter_rating": "A fixed number, not what it makes right now."
+            }
           }
         }
       },
@@ -111,6 +128,23 @@
             },
             "data_description": {
               "home_kwh": "Leave empty to use solar, grid and battery energy to work it out."
+            }
+          },
+          "details": {
+            "name": "System details (optional)",
+            "description": "These fill in My system in the app, so you don't have to. They take the place of what you typed there. Leave out anything your inverter doesn't show.",
+            "data": {
+              "export_limit": "Export limit",
+              "battery_size": "Battery size (kWh)",
+              "battery_max_power": "Battery power, the most it can give",
+              "inverter_make": "Inverter make",
+              "inverter_model": "Inverter model",
+              "inverter_rating": "Inverter rating, the most it can put out"
+            },
+            "data_description": {
+              "export_limit": "The most your home may send to the grid. If your inverter has a switch for this limit, choose it only when that is on.",
+              "battery_size": "The whole battery's size, not what's left in it.",
+              "inverter_rating": "A fixed number, not what it makes right now."
             }
           }
         }
@@ -199,6 +233,23 @@
             },
             "data_description": {
               "home_kwh": "Leave empty to use solar, grid and battery energy to work it out."
+            }
+          },
+          "details": {
+            "name": "System details (optional)",
+            "description": "These fill in My system in the app, so you don't have to. They take the place of what you typed there. Leave out anything your inverter doesn't show.",
+            "data": {
+              "export_limit": "Export limit",
+              "battery_size": "Battery size (kWh)",
+              "battery_max_power": "Battery power, the most it can give",
+              "inverter_make": "Inverter make",
+              "inverter_model": "Inverter model",
+              "inverter_rating": "Inverter rating, the most it can put out"
+            },
+            "data_description": {
+              "export_limit": "The most your home may send to the grid. If your inverter has a switch for this limit, choose it only when that is on.",
+              "battery_size": "The whole battery's size, not what's left in it.",
+              "inverter_rating": "A fixed number, not what it makes right now."
             }
           }
         }

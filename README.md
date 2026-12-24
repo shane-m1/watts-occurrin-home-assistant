@@ -38,12 +38,15 @@ Power sensors in W, kW or MW work best. Energy counters in Wh, kWh or MWh also w
 
 **Daily totals in kWh** give each day's totals, so they match your inverter's own app instead of being worked out from power readings. They come from your Energy dashboard: all its solar, grid tariffs and batteries added up. You don't need to choose anything if the dashboard is set up. To use others, pick them in the kWh fields, and choose totals that keep going up rather than ones named "today" (one that Home Assistant would miscount is refused). Home use is worked out from the rest unless you pick a sensor for it.
 
+**System details** (optional) fill in **My system** in the app: export limit, battery size and power, and the inverter's make, model and rating. They're filled in for the inverters that show them in Home Assistant, such as Fox ESS through Predbat, Sigenergy, Huawei and SolaX. Some integrations hide them until you enable them on the device's page. What you share here takes the place of what you typed in the app, and your approved friends can see it. If you're on Top of the Watts, the export limit and battery size are public. An export limit set as high as it goes is taken as no limit.
+
 To change sensors later: Settings > Devices & services > Watts Occurrin’ > **Configure**.
 
 ## How it uploads
 
 - Every sensor is read once a minute, on the minute. Each finished five minutes is sent as an average (the battery's level as it ended), and the newest reading as it is.
 - Today's kWh so far goes with every batch, from Home Assistant's own statistics plus what the sensor has counted since. The past 30 days go once when you install or update, then once a day after 00:15.
+- The system details go after each start and then once a day.
 - The first batch goes as soon as you finish setting up. The next goes at the first five-minute boundary at least five minutes later (so up to nine minutes), with every reading in between.
 - After that, one batch is sent every five minutes, 10 seconds after each five-minute boundary (12:00:10, 12:05:10, …). The Watts Occurrin’ API accepts one push per account every five minutes, and the integration never sends two pushes that the API might have stored less than five minutes apart. That holds across restarts, because the time of each push is saved before it is sent.
 - If the API answers 429, nothing was stored. The integration keeps the readings and waits for the time the API gives (`nextPushAt` or `Retry-After`). If that's within a minute, it pushes then; otherwise at the next five-minute slot.

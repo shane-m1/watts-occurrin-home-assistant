@@ -26,7 +26,9 @@ async def entry(hass: HomeAssistant, watts, freezer: FrozenDateTimeFactory, hass
     return await set_up(hass, freezer, START)
 
 
-async def set_up(hass: HomeAssistant, freezer: FrozenDateTimeFactory, when: datetime) -> MockConfigEntry:
+async def set_up(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, when: datetime, options: dict[str, str] = OPTIONS
+) -> MockConfigEntry:
     freezer.move_to(when)
     hass.states.async_set("sensor.pv_power", "3210", {"unit_of_measurement": "W"})
     hass.states.async_set("sensor.grid_power", "-1500", {"unit_of_measurement": "W"})
@@ -36,7 +38,7 @@ async def set_up(hass: HomeAssistant, freezer: FrozenDateTimeFactory, when: date
         entry_id=ENTRY_ID,
         unique_id=OWNER,
         title="Sunny Side",
-        options=OPTIONS,
+        options=options,
         data={"api_url": DEFAULT_API_URL, "session_token": TOKEN, "owner_id": OWNER},
     )
     entry.add_to_hass(hass)

@@ -16,7 +16,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.watts_occurrin.config_flow import is_safe_address, just_started
 from custom_components.watts_occurrin.const import DEFAULT_API_URL, DOMAIN
-from custom_components.watts_occurrin.energy_prefs import combine
+from custom_components.watts_occurrin.energy_prefs import async_suggest, combine
 
 from .conftest import CODE, OWNER, TOKEN
 
@@ -106,6 +106,7 @@ async def test_pair_then_choose_sensors_suggested_from_energy_dashboard(hass: Ho
             "grid_net": "sensor.grid_power",
             "separate": {"grid_import": "sensor.pv_power"},
             "daily": {},
+            "details": {},
         },
     )
     assert result["errors"] == {"grid_net": "grid_both"}
@@ -196,6 +197,7 @@ async def test_options_change_sensors(hass: HomeAssistant, watts) -> None:
                 "battery_net": "sensor.bat_power",
                 "separate": {"battery_charge": "sensor.pv_power"},
                 "daily": {},
+                "details": {},
             },
         )
         assert result["errors"] == {"battery_net": "battery_both"}
@@ -238,6 +240,73 @@ FOX = {
 }
 
 
+def add_fox(hass: HomeAssistant) -> str:
+    """A Fox inverter through Predbat, and how its sensors' names start."""
+    for name, unit in FOX.items():
+        hass.states.async_set(f"sensor.predbat_fox_test1_{name}", "1", {"unit_of_measurement": unit})
+    for name, state, attributes in (
+        ("sensor.{}info", "Home", {"deviceType": "KH10.5"}),
+        ("sensor.{}inverter_capacity", "10500.0", {"unit_of_measurement": "W"}),
+        ("sensor.{}battery_capacity", "34.56", {"unit_of_measurement": "kWh"}),
+        ("number.{}setting_exportlimit", "3680", {"unit_of_measurement": "W", "min": 0, "max": 30000}),
+    ):
+        hass.states.async_set(name.format("predbat_fox_test1_"), state, attributes)
+    return "predbat_fox_test1_"
+
+
+FOX_DETAILS = {
+    "export_limit": "number.predbat_fox_test1_setting_exportlimit",
+    "battery_size": "sensor.predbat_fox_test1_battery_capacity",
+    "inverter_rating": "sensor.predbat_fox_test1_inverter_capacity",
+    "inverter_make": "Fox ESS",
+    "inverter_model": "KH10.5",
+}
+
+
+async def test_a_fox_systems_details_are_filled_in_and_shown_before_saving(hass: HomeAssistant, watts) -> None:
+    fox = "sensor." + add_fox(hass)
+    result = await start_with_grid_only_dashboard(hass)
+    details = result["data_schema"].schema["details"]
+    assert details.options["collapsed"]
+    assert {str(k): v for k in details.schema.schema if (v := k.description["suggested_value"])} == FOX_DETAILS
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"solar": fox + "pvpower", "separate": {}, "daily": {}, "details": FOX_DETAILS}
+    )
+    shown = "**Your system**: export limit 3.68 kW, battery 34.56 kWh, inverter Fox ESS KH10.5, 10.5 kW"
+    assert shown in result["description_placeholders"]["readings"]
+    result = await save(hass, result)
+    assert FOX_DETAILS.items() <= result["options"].items()
+
+
+async def test_no_export_limit_is_not_suggested(hass: HomeAssistant, watts) -> None:
+    limit = "number." + add_fox(hass) + "setting_exportlimit"
+    for state in ("30000", "0", "unavailable"):
+        hass.states.async_set(limit, state, {"unit_of_measurement": "W", "max": 30000})
+        assert "export_limit" not in await async_suggest(hass), state
+
+
+async def test_an_older_set_up_is_offered_the_details_once(hass: HomeAssistant, watts) -> None:
+    solar = "sensor." + add_fox(hass) + "pvpower"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=OWNER,
+        data={"api_url": DEFAULT_API_URL, "session_token": TOKEN, "owner_id": OWNER},
+        options={"solar": solar},
+    )
+    entry.add_to_hass(hass)
+
+    async def offered():
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        fields = result["data_schema"].schema["details"].schema.schema
+        return result, {str(k): v for k in fields if (v := k.description["suggested_value"])}
+
+    result, details = await offered()
+    assert details == FOX_DETAILS
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"solar": solar, **NO_SECTIONS})
+    await save(hass, result, hass.config_entries.options)
+    assert (await offered())[1] == {}, "left out on purpose"
+
+
 async def test_a_fox_inverter_fills_in_the_whole_form(hass: HomeAssistant, watts) -> None:
     add_sensors(hass)
     hass.states.async_remove("sensor.pv_power")
@@ -266,7 +335,7 @@ async def test_a_fox_inverter_fills_in_the_whole_form(hass: HomeAssistant, watts
     with patch("custom_components.watts_occurrin.async_setup_entry", return_value=True):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
-            {"solar": fox + "pvpower", "separate": {}, "daily": {"solar_kwh": [fox + "pvenergytotal"]}},
+            {"solar": fox + "pvpower", "separate": {}, "daily": {"solar_kwh": [fox + "pvenergytotal"]}, "details": {}},
         )
     result = await save(hass, result)
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -280,7 +349,7 @@ async def start_with_grid_only_dashboard(hass: HomeAssistant):
     return await hass.config_entries.flow.async_configure(result["flow_id"], {"code": CODE})
 
 
-NO_SECTIONS = {"separate": {}, "daily": {}}
+NO_SECTIONS = {"separate": {}, "daily": {}, "details": {}}
 
 
 def described(result, what: str) -> dict:
@@ -355,7 +424,12 @@ async def test_a_daily_total_home_assistant_miscounts_is_refused(hass: HomeAssis
     hass.states.async_set("sensor.pv_energy_daily", "3", {**kwh, "state_class": "total_increasing"})
     result = await start(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": CODE})
-    chosen = {"solar": "sensor.pv_power", "separate": {}, "daily": {"solar_kwh": ["sensor.pv_energy_today"]}}
+    chosen = {
+        "solar": "sensor.pv_power",
+        "separate": {},
+        "daily": {"solar_kwh": ["sensor.pv_energy_today"]},
+        "details": {},
+    }
     result = await hass.config_entries.flow.async_configure(result["flow_id"], chosen)
     assert result["errors"] == {"base": "resets_daily"}
     chosen["daily"]["solar_kwh"] = ["sensor.pv_energy_daily"]
@@ -405,6 +479,7 @@ async def test_the_check_page_says_what_the_sensors_read_and_can_go_back(hass: H
         "home": "sensor.home",
         "separate": {"grid_import": "sensor.import_kwh"},
         "daily": {},
+        "details": {},
     }
     result = await hass.config_entries.flow.async_configure(result["flow_id"], chosen)
     assert result["description_placeholders"]["readings"].splitlines() == [
