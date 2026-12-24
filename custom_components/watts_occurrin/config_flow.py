@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -191,12 +191,13 @@ async def pause(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
-async def wait_for_sensors(hass: HomeAssistant) -> None:
+async def wait_for_sensors(hass: HomeAssistant, show: Callable[[float], None]) -> None:
     """Until there is a solar sensor to suggest and the suggestions stop growing, or it has taken too long."""
     found: dict[str, Any] = {}
     steady = 0
-    for _ in range(LOOK_FOR_SECONDS // LOOK_EVERY_SECONDS):
+    for waited in range(LOOK_EVERY_SECONDS, LOOK_FOR_SECONDS + 1, LOOK_EVERY_SECONDS):
         await pause(LOOK_EVERY_SECONDS)
+        show(waited / LOOK_FOR_SECONDS)
         latest = await async_suggest(hass)
         steady = steady + LOOK_EVERY_SECONDS if latest == found else 0
         found = latest
@@ -331,7 +332,9 @@ class WattsConfigFlow(SensorSteps, ConfigFlow, domain=DOMAIN):
         if self._looking is None:
             if not just_started(self.hass):
                 return await self.async_step_sensors()
-            self._looking = self.hass.async_create_task(wait_for_sensors(self.hass), "watts_occurrin look")
+            self._looking = self.hass.async_create_task(
+                wait_for_sensors(self.hass, self.async_update_progress), "watts_occurrin look"
+            )
         if not self._looking.done():
             return self.async_show_progress(step_id="look", progress_action="look", progress_task=self._looking)
         self._looking = None

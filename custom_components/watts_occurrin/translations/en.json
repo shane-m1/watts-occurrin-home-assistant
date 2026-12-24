@@ -133,7 +133,7 @@
       }
     },
     "progress": {
-      "look": "Home Assistant has just started. We're waiting for your inverter's sensors to come back, which can take up to two minutes."
+      "look": "**Home Assistant has just restarted.** Your inverter's sensors are coming back online, which can take up to two minutes. We'll carry on as soon as they're ready."
     },
     "error": {
       "insecure_address": "The API address has to start with https://.",
