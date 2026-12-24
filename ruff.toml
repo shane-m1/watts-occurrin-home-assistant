@@ -1,0 +1,11 @@
+# Python lint for the Home Assistant integration (custom_components/) and its tests.
+line-length = 120
+target-version = "py313"
+include = ["custom_components/**/*.py", "tests/**/*.py"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[lint.isort]
+known-first-party = ["custom_components"]
+known-third-party = ["homeassistant"]

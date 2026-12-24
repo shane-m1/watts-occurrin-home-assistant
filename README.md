@@ -1,0 +1,73 @@
+# Watts Occurrin’ for Home Assistant
+
+Shares the solar, grid and battery readings Home Assistant already has with your Watts Occurrin’ account, so friends can compare generation with you. It works with any inverter Home Assistant can read.
+
+The app has the same steps with copyable values: at [watts-occurr.in](https://watts-occurr.in), **My system > Home Assistant > Show guide**. You need a Watts Occurrin’ account.
+
+## Install
+
+**From the Marketplace** (Home Assistant 2026.11 or later): **Settings > Marketplace > Add from link**, paste this address, then choose **Install**.
+
+```text
+https://github.com/shane-m1/watts-occurrin-home-assistant
+```
+
+Home Assistant asks you to connect a GitHub account, which it needs for any project added from a link. New versions then show up with your other Home Assistant updates.
+
+**With HACS** (before 2026.11): HACS > three dots > **Custom repositories**, add the same address with type **Integration**, download **Watts Occurrin’**, then restart Home Assistant.
+
+**By hand:** download the source code of the [latest release](https://github.com/shane-m1/watts-occurrin-home-assistant/releases/latest), copy `custom_components/watts_occurrin` into `custom_components` in your Home Assistant config folder, then restart Home Assistant.
+
+Needs Home Assistant 2025.3 or later.
+
+## Set up
+
+1. Settings > Devices & services > **Add integration** > **Watts Occurrin’**.
+2. In the Watts Occurrin’ app, open **My system > Home Assistant** and choose **Get a connection code**. Type it into Home Assistant within 10 minutes. There's no password: the code gives Home Assistant an upload-only session for one year, and works once.
+3. Choose your sensors. If the Energy dashboard is set up, they're filled in from it:
+   - **Solar power** (required).
+   - **Grid**: one signed power sensor (positive when importing, which is Home Assistant's convention; tick the box if yours is positive when exporting), or separate import and export sensors.
+   - **Battery**: one signed power sensor (positive when discharging; tick the box if yours is positive when charging), or separate charge and discharge sensors, plus the charge level in %.
+   - **Home consumption** (optional). Left empty, it's worked out as solar + import − export + discharge − charge.
+
+Power sensors in W, kW or MW work best. Energy counters in Wh, kWh or MWh also work: the integration turns them into average power over the last five minutes, and starts again when a counter resets. Readings that are unavailable are left out rather than sent as 0.
+
+**Energy sensors (kWh)** give each day's totals, so they match your inverter's own app instead of being worked out from power readings. They come from your Energy dashboard: all its solar, grid tariffs and batteries added up. You don't need to choose anything if the dashboard is set up. To use others, pick them in the kWh fields. Home use is worked out from the rest unless you pick a sensor for it.
+
+To change sensors later: Settings > Devices & services > Watts Occurrin’ > **Configure**.
+
+## How it uploads
+
+- Every sensor is read once a minute, on the minute. Each finished five minutes is sent as an average (the battery's level as it ended), and the newest reading as it is.
+- Today's kWh so far goes with every batch, from Home Assistant's own statistics plus what the sensor has counted since. The past 30 days go once when you install or update, then once a day after 00:15.
+- One batch is sent every five minutes, 10 seconds after each five-minute boundary (12:00:10, 12:05:10, …). The Watts Occurrin’ API accepts one push per account every five minutes, and the integration never sends two pushes that the API might have stored less than five minutes apart. That holds across restarts, because the time of each push is saved before it is sent.
+- If the API answers 429, nothing was stored. The integration keeps the readings and waits for the time the API gives (`nextPushAt` or `Retry-After`). If that's within a minute, it pushes then; otherwise at the next five-minute slot.
+- If Home Assistant or the internet is down, or the API has a problem, readings stay queued (in `.storage/watts_occurrin.<entry id>`, kept across restarts, up to 30 days) and go out oldest first, up to 500 readings per push, one push every five minutes. The API keeps one value per reading for each five-minute slot, so the integration sends just those: a day's backlog clears in about four pushes, 20 minutes.
+- If the connection is signed out (for example after **Sign out** or after a year), uploads stop, readings keep queuing, and Home Assistant asks for a new connection code.
+
+Four diagnostic sensors show how it's going: **Upload status**, **Last upload**, **Next upload** and **Minutes waiting to upload**.
+
+## Security
+
+- No password is ever entered or stored. The connection code is single use and expires after 10 minutes.
+- The session token is stored in Home Assistant's config entry storage (`.storage/core.config_entries`), like every other integration's credentials. It can upload readings and update your profile, and can't read anyone's data.
+- Deleting the integration signs the session out. You can also disconnect from **My system** in the app.
+- Found a weakness? Please email security@watts-occurr.in rather than opening an issue.
+
+## Update
+
+Installed from the Marketplace or HACS: install the update when Home Assistant offers it, then restart. Installed by hand: copy the new folder over the old one and restart. Your settings and queued readings are kept.
+
+## Development
+
+```sh
+pip install -r tests/requirements.txt
+pytest            # runs the integration on a real Home Assistant core, against a fake API with the real rules
+ruff check . && ruff format --check .
+```
+
+The API it uploads to is described in the [Connector API reference](https://watts-occurr.in/docs/connector-api.md).
+
+## Licence
+
+Copyright 2026 the Watts Occurrin’ authors. Licensed under the [Apache License 2.0](LICENSE).

@@ -1,0 +1,125 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Watts Occurrin’",
+        "description": "In the Watts Occurrin’ app, open **My system**, then **Home Assistant**, and choose **Get a connection code**. Type the code here within 10 minutes. App: {app_url}",
+        "data": {
+          "code": "Connection code",
+          "api_url": "API address"
+        },
+        "data_description": {
+          "code": "Eight letters and numbers, like K7QM-4XRT.",
+          "api_url": "Only change this for testing."
+        }
+      },
+      "sensors": {
+        "title": "Choose what to share",
+        "description": "Pick the sensors that measure your system. Suggestions come from your Energy dashboard. Power sensors (W or kW) work best; energy counters (kWh) are turned into average power. Pick either one signed grid sensor or separate import and export sensors, and the same for the battery. Leave out anything you don't have.",
+        "data": {
+          "solar": "Solar power",
+          "home": "Home consumption",
+          "grid_net": "Grid power (one signed sensor)",
+          "grid_net_export_positive": "The grid sensor is positive when exporting",
+          "grid_import": "Grid import",
+          "grid_export": "Grid export",
+          "battery_net": "Battery power (one signed sensor)",
+          "battery_net_charge_positive": "The battery sensor is positive when charging",
+          "battery_charge": "Battery charging",
+          "battery_discharge": "Battery discharging",
+          "battery_soc": "Battery charge level (%)",
+          "solar_kwh": "Solar energy (kWh)",
+          "grid_import_kwh": "Grid import energy (kWh)",
+          "grid_export_kwh": "Grid export energy (kWh)",
+          "battery_charge_kwh": "Battery charging energy (kWh)",
+          "battery_discharge_kwh": "Battery discharging energy (kWh)",
+          "home_kwh": "Home consumption energy (kWh)"
+        },
+        "data_description": {
+          "home": "Leave empty to work it out from solar, grid and battery.",
+          "solar_kwh": "Used for each day's kWh. Leave empty to use your Energy dashboard's.",
+          "home_kwh": "Leave empty to use solar, grid and battery energy to work it out.",
+          "grid_net": "Home Assistant's usual convention is positive when importing.",
+          "battery_net": "Home Assistant's usual convention is positive when discharging."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Connect to Watts Occurrin’ again",
+        "description": "This connection was signed out. In the app, open **My system**, then **Home Assistant**, choose **Get a connection code**, and type it here. Readings taken meanwhile are kept and sent afterwards. App: {app_url}",
+        "data": {
+          "code": "Connection code"
+        }
+      }
+    },
+    "error": {
+      "invalid_code": "That code isn't right or has expired. Get a new one in the app.",
+      "too_many_attempts": "Too many tries. Wait an hour and try again.",
+      "cannot_connect": "Can't reach Watts Occurrin’. Check Home Assistant's internet connection.",
+      "profile_required": "Save your system under My system in the Watts Occurrin’ app first, then get a new code.",
+      "already_connected": "Your account is connected to another inverter (for example Fox ESS). Disconnect it under My system in the app, then get a new code.",
+      "wrong_account": "That code is for a different Watts Occurrin’ account.",
+      "solar_required": "Choose your solar sensor.",
+      "grid_both": "Choose either one signed grid sensor or separate import and export sensors, not both.",
+      "battery_both": "Choose either one signed battery sensor or separate charge and discharge sensors, not both.",
+      "unknown": "Something went wrong. Try again."
+    },
+    "abort": {
+      "already_configured": "This Watts Occurrin’ account is already connected.",
+      "reauth_successful": "Connected again. Queued readings will be sent at the next five-minute upload."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Choose what to share",
+        "description": "Pick the sensors that measure your system. Pick either one signed grid sensor or separate import and export sensors, and the same for the battery.",
+        "data": {
+          "solar": "Solar power",
+          "home": "Home consumption",
+          "grid_net": "Grid power (one signed sensor)",
+          "grid_net_export_positive": "The grid sensor is positive when exporting",
+          "grid_import": "Grid import",
+          "grid_export": "Grid export",
+          "battery_net": "Battery power (one signed sensor)",
+          "battery_net_charge_positive": "The battery sensor is positive when charging",
+          "battery_charge": "Battery charging",
+          "battery_discharge": "Battery discharging",
+          "battery_soc": "Battery charge level (%)",
+          "solar_kwh": "Solar energy (kWh)",
+          "grid_import_kwh": "Grid import energy (kWh)",
+          "grid_export_kwh": "Grid export energy (kWh)",
+          "battery_charge_kwh": "Battery charging energy (kWh)",
+          "battery_discharge_kwh": "Battery discharging energy (kWh)",
+          "home_kwh": "Home consumption energy (kWh)"
+        },
+        "data_description": {
+          "home": "Leave empty to work it out from solar, grid and battery.",
+          "solar_kwh": "Used for each day's kWh. Leave empty to use your Energy dashboard's.",
+          "home_kwh": "Leave empty to use solar, grid and battery energy to work it out."
+        }
+      }
+    },
+    "error": {
+      "solar_required": "Choose your solar sensor.",
+      "grid_both": "Choose either one signed grid sensor or separate import and export sensors, not both.",
+      "battery_both": "Choose either one signed battery sensor or separate charge and discharge sensors, not both."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "queued_minutes": { "name": "Minutes waiting to upload" },
+      "last_upload": { "name": "Last upload" },
+      "next_upload": { "name": "Next upload" },
+      "upload_status": {
+        "name": "Upload status",
+        "state": {
+          "ok": "OK",
+          "waiting": "Waiting",
+          "offline": "Offline",
+          "signed_out": "Signed out",
+          "error": "Error"
+        }
+      }
+    }
+  }
+}
