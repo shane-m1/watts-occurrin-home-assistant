@@ -55,6 +55,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: WattsConfigEntry) -> boo
     entry.runtime_data = uploader
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # In the background: adding up the past 30 days' energy shouldn't hold up set-up.
+    entry.async_create_background_task(hass, uploader.async_send_first(), f"{DOMAIN} first push")
     return True
 
 

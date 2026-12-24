@@ -80,6 +80,17 @@ class Uploader:
             )
         )
 
+    async def async_send_first(self) -> None:
+        """Straight after set-up, send what the sensors say now, so the app shows something at once.
+
+        Only when nothing has ever been sent: after a restart the five-minute slots carry on as before. The next
+        push is the first slot at least five minutes later, and takes every minute in between.
+        """
+        if self.last_push_at or self.server_next_push_at or self.last_success_at:
+            return
+        self._async_sample(dt_util.utcnow())
+        await self.async_push_if_due()
+
     async def async_stop(self) -> None:
         """Stop the timers and save the queue."""
         for unsub in self._unsubs:

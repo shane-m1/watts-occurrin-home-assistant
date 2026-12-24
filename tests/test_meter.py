@@ -181,7 +181,8 @@ async def test_every_push_has_today_and_the_past_days_go_once_a_day(
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         await run_minutes(hass, freezer, 11)
-        assert asked == [True, False]
+        # Straight after set-up, then on the five-minute slots.
+        assert asked == [True, False, False]
         assert watts.energy[0] == [*past, {"date": "2026-12-24", "generationKwh": 2.1}]
         assert watts.energy[1] == [{"date": "2026-12-24", "generationKwh": 2.1}]
         # The next day's first pushes wait for yesterday's last hour.
