@@ -24,7 +24,9 @@ from .const import (
     CONF_KWH_GRID_IMPORT,
     CONF_KWH_SOLAR,
     CONF_SOLAR,
+    ENERGY_OPTIONS,
 )
+from .inverters import BATTERY_OPTIONS, GRID_OPTIONS, all_sensors, guess
 
 
 def _sensor(value: Any) -> str | None:
@@ -146,9 +148,43 @@ async def _async_preferences(hass: HomeAssistant) -> Mapping[str, Any] | None:
         return None
 
 
+_GROUPS = (
+    (CONF_SOLAR,),
+    (*GRID_OPTIONS, CONF_GRID_NET_EXPORT_POSITIVE),
+    (*BATTERY_OPTIONS, CONF_BATTERY_NET_CHARGE_POSITIVE),
+)
+
+
+def combine(dashboard: Mapping[str, Any], inverter: Mapping[str, Any]) -> dict[str, Any]:
+    """The Energy dashboard's choices first, then the inverter's own sensors for what it leaves out.
+
+    Grid sensors stay together, and battery ones: never one's import with the other's export or sign.
+    """
+    if CONF_SOLAR not in dashboard:
+        # One inverter's own sensors add up; the dashboard's grid may be a smart meter that reads at other times.
+        first, second = dict(inverter), dict(dashboard)
+    else:
+        counters = {sensor for option in ENERGY_OPTIONS for sensor in inverter.get(option, ())}
+        if dashboard[CONF_SOLAR] != inverter.get(CONF_SOLAR) and dashboard[CONF_SOLAR] not in counters:
+            return dict(dashboard)
+        # Its kWh are the dashboard's own already.
+        first, second = dict(dashboard), {k: v for k, v in inverter.items() if k not in ENERGY_OPTIONS}
+        for group in _GROUPS:
+            # The dashboard may only have this inverter's kWh, where its power sensors are quicker.
+            chosen = [first[option] for option in group if isinstance(first.get(option), str)]
+            if chosen and counters.issuperset(chosen) and any(option in second for option in group):
+                for option in group:
+                    first.pop(option, None)
+    for group in _GROUPS:
+        if any(option in first for option in group):
+            for option in group:
+                second.pop(option, None)
+    return {**second, **first}
+
+
 async def async_suggest(hass: HomeAssistant) -> dict[str, Any]:
-    """Suggestions from this Home Assistant's Energy dashboard, if it is set up."""
-    return suggest(await _async_preferences(hass))
+    """Suggestions from this Home Assistant's Energy dashboard, then from the sensors of inverters we know."""
+    return combine(suggest(await _async_preferences(hass)), guess(all_sensors(hass)))
 
 
 async def async_energy_sensors(hass: HomeAssistant) -> dict[str, list[str]]:

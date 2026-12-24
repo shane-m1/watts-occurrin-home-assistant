@@ -41,7 +41,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: WattsConfigEntry) -> boo
     except WattsConnectionError as error:
         raise ConfigEntryNotReady(f"Can't reach Watts Occurrin’: {error}") from error
     except WattsError as error:
-        if error.code == "already_connected":
+        if error.code in ("already_connected", "hub_exclusive"):
             raise ConfigEntryError(
                 "Your Watts Occurrin’ account is connected to another inverter. "
                 "Disconnect it under My system in the app first."

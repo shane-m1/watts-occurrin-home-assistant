@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -37,58 +40,120 @@ from .const import (
     CONF_SOLAR,
     DEFAULT_API_URL,
     DOMAIN,
+    ENERGY_OPTIONS,
     NAME,
 )
 from .energy_prefs import async_suggest
+from .preview import async_preview
+from .samples import ENERGY_UNITS, POWER_UNITS
 
-POWER_OR_ENERGY = selector.EntitySelector(
-    selector.EntitySelectorConfig(domain="sensor", device_class=["power", "energy"])
-)
-POWER = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power"))
-BATTERY = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="battery"))
-ENERGY = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy", multiple=True))
+# The units each kind of field can read. Sensors are listed by unit, because plenty have no device class.
+POWER = tuple(POWER_UNITS)
+ENERGY = tuple(ENERGY_UNITS)
+POWER_OR_ENERGY = POWER + ENERGY
+BATTERY = ("%",)
 TOGGLE = selector.BooleanSelector()
+DAILY_NAME = re.compile(r"(?<![a-z])(today|daily|day)(?![a-z])")
 
-# (option, selector) in the order the form shows them.
-SENSOR_FIELDS: tuple[tuple[str, Any], ...] = (
+# (option, what it reads), in the order the form shows them: what most people need, then two closed sections.
+MAIN_FIELDS: tuple[tuple[str, Any], ...] = (
     (CONF_SOLAR, POWER_OR_ENERGY),
-    (CONF_HOME, POWER_OR_ENERGY),
     (CONF_GRID_NET, POWER),
     (CONF_GRID_NET_EXPORT_POSITIVE, TOGGLE),
-    (CONF_GRID_IMPORT, POWER_OR_ENERGY),
-    (CONF_GRID_EXPORT, POWER_OR_ENERGY),
     (CONF_BATTERY_NET, POWER),
     (CONF_BATTERY_NET_CHARGE_POSITIVE, TOGGLE),
-    (CONF_BATTERY_CHARGE, POWER_OR_ENERGY),
-    (CONF_BATTERY_DISCHARGE, POWER_OR_ENERGY),
     (CONF_BATTERY_SOC, BATTERY),
-    (CONF_KWH_SOLAR, ENERGY),
-    (CONF_KWH_GRID_IMPORT, ENERGY),
-    (CONF_KWH_GRID_EXPORT, ENERGY),
-    (CONF_KWH_BATTERY_CHARGE, ENERGY),
-    (CONF_KWH_BATTERY_DISCHARGE, ENERGY),
-    (CONF_KWH_HOME, ENERGY),
+    (CONF_HOME, POWER_OR_ENERGY),
 )
+SECTIONS: dict[str, tuple[tuple[str, Any], ...]] = {
+    "separate": (
+        (CONF_GRID_IMPORT, POWER_OR_ENERGY),
+        (CONF_GRID_EXPORT, POWER_OR_ENERGY),
+        (CONF_BATTERY_CHARGE, POWER_OR_ENERGY),
+        (CONF_BATTERY_DISCHARGE, POWER_OR_ENERGY),
+    ),
+    "daily": (
+        (CONF_KWH_SOLAR, ENERGY),
+        (CONF_KWH_GRID_IMPORT, ENERGY),
+        (CONF_KWH_GRID_EXPORT, ENERGY),
+        (CONF_KWH_BATTERY_CHARGE, ENERGY),
+        (CONF_KWH_BATTERY_DISCHARGE, ENERGY),
+        (CONF_KWH_HOME, ENERGY),
+    ),
+}
 
 
-def sensor_schema(hass: HomeAssistant, values: Mapping[str, Any]) -> vol.Schema:
-    """The sensor form, pre-filled with values that still exist."""
-    fields: dict[Any, Any] = {}
-    for key, field in SENSOR_FIELDS:
+def sensor_selector(hass: HomeAssistant, units: tuple[str, ...], chosen: list[str]) -> selector.EntitySelector:
+    """A list of the sensors in these units, and any already chosen (one that is starting up has no unit yet).
+
+    A percentage only counts as a battery's if it isn't marked as something else's.
+    """
+    return selector.EntitySelector(
+        selector.EntitySelectorConfig(
+            include_entities=[
+                state.entity_id
+                for state in hass.states.async_all("sensor")
+                if state.entity_id in chosen
+                or (
+                    state.attributes.get("unit_of_measurement") in units
+                    and (units != BATTERY or state.attributes.get("device_class") in (None, "battery"))
+                )
+            ],
+            multiple=units == ENERGY,
+        )
+    )
+
+
+def _fields(hass: HomeAssistant, fields: tuple[tuple[str, Any], ...], values: Mapping[str, Any]) -> vol.Schema:
+    """Some of the form's fields, pre-filled with values that still exist."""
+    schema: dict[Any, Any] = {}
+    for key, units in fields:
         value = values.get(key)
-        if field is TOGGLE:
-            fields[vol.Optional(key, default=bool(value))] = field
+        if units is TOGGLE:
+            schema[vol.Optional(key, default=bool(value))] = TOGGLE
             continue
-        if field is ENERGY:
+        if units is ENERGY:
             value = [sensor for sensor in value or [] if hass.states.get(sensor)]
         elif value and hass.states.get(value) is None:
             value = None
         marker = vol.Required if key == CONF_SOLAR else vol.Optional
-        fields[marker(key, description={"suggested_value": value})] = field
-    return vol.Schema(fields)
+        chosen = value if isinstance(value, list) else [value]
+        schema[marker(key, description={"suggested_value": value})] = sensor_selector(hass, units, chosen)
+    return vol.Schema(schema)
 
 
-def validate_sensors(values: Mapping[str, Any]) -> dict[str, str]:
+def sensor_schema(hass: HomeAssistant, values: Mapping[str, Any]) -> vol.Schema:
+    """The sensor form. The section for separate sensors opens by itself when it has any."""
+    schema = dict(_fields(hass, MAIN_FIELDS, values).schema)
+    for name, fields in SECTIONS.items():
+        is_open = name == "separate" and any(values.get(key) for key, _ in fields)
+        schema[vol.Required(name)] = section(_fields(hass, fields, values), {"collapsed": not is_open})
+    return vol.Schema(schema)
+
+
+def flatten(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """The form's answers without its sections, as the options are kept."""
+    values = {key: value for key, value in user_input.items() if key not in SECTIONS}
+    for name in SECTIONS:
+        values.update(user_input.get(name) or {})
+    return values
+
+
+def loses_days(hass: HomeAssistant, entity_id: str) -> bool:
+    """A kWh sensor that starts again each day without telling Home Assistant, whose statistics then go wrong.
+
+    A plain "total" that drops counts as energy taken away; a "total_increasing" or a last_reset is understood.
+    """
+    state = hass.states.get(entity_id)
+    return bool(
+        state
+        and state.attributes.get("state_class") == "total"
+        and not state.attributes.get("last_reset")
+        and DAILY_NAME.search(entity_id)
+    )
+
+
+def validate_sensors(hass: HomeAssistant, values: Mapping[str, Any]) -> dict[str, str]:
     """Errors for impossible combinations."""
     errors: dict[str, str] = {}
     if not values.get(CONF_SOLAR):
@@ -97,7 +162,16 @@ def validate_sensors(values: Mapping[str, Any]) -> dict[str, str]:
         errors[CONF_GRID_NET] = "grid_both"
     if values.get(CONF_BATTERY_NET) and (values.get(CONF_BATTERY_CHARGE) or values.get(CONF_BATTERY_DISCHARGE)):
         errors[CONF_BATTERY_NET] = "battery_both"
+    if any(loses_days(hass, sensor) for key in ENERGY_OPTIONS for sensor in values.get(key) or []):
+        # A field inside a section can't show its own error.
+        errors["base"] = "resets_daily"
     return errors
+
+
+def is_safe_address(api_url: str) -> bool:
+    """HTTPS, or plain HTTP to this machine for development: the session token goes there."""
+    url = urlsplit(api_url)
+    return url.scheme == "https" or (url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1"))
 
 
 def clean(values: Mapping[str, Any]) -> dict[str, Any]:
@@ -126,7 +200,9 @@ async def pair(hass: HomeAssistant, api_url: str, code: str) -> tuple[dict[str, 
         await client.link()
     except WattsError as error:
         raise FlowError(
-            error.code if error.code in ("already_connected", "profile_required") else "cannot_connect"
+            {"hub_exclusive": "already_connected"}.get(error.code, error.code)
+            if error.code in ("already_connected", "hub_exclusive", "profile_required")
+            else "cannot_connect"
         ) from error
     return session, status
 
@@ -135,7 +211,35 @@ class FlowError(Exception):
     """A form error key."""
 
 
-class WattsConfigFlow(ConfigFlow, domain=DOMAIN):
+class SensorSteps:
+    """Choosing sensors, then checking what they say, the same when adding and when changing."""
+
+    hass: HomeAssistant
+    _chosen: dict[str, Any]
+
+    async def _async_choose(
+        self, step_id: str, user_input: Mapping[str, Any] | None, values: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Show the sensor form, or go on to check a good answer."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            values = flatten(user_input)
+            errors = validate_sensors(self.hass, values)
+            if not errors:
+                self._chosen = clean(values)
+                return await self.async_step_check()
+        return self.async_show_form(step_id=step_id, data_schema=sensor_schema(self.hass, values), errors=errors)
+
+    async def async_step_check(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Show what the chosen sensors say now. Choosing this step again reads them again."""
+        return self.async_show_menu(
+            step_id="check",
+            menu_options=["save", "change", "check"],
+            description_placeholders={"readings": await async_preview(self.hass, self._chosen)},
+        )
+
+
+class WattsConfigFlow(SensorSteps, ConfigFlow, domain=DOMAIN):
     """Add Watts Occurrin’."""
 
     VERSION = 1
@@ -163,6 +267,8 @@ class WattsConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             api_url = user_input.get(CONF_API_URL, DEFAULT_API_URL).rstrip("/")
             try:
+                if not is_safe_address(api_url):
+                    raise FlowError("insecure_address")
                 session, status = await pair(self.hass, api_url, user_input[CONF_CODE])
             except FlowError as error:
                 errors["base"] = str(error)
@@ -185,15 +291,22 @@ class WattsConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_sensors(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Pick the sensors to share, suggested from the Energy dashboard."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            errors = validate_sensors(user_input)
-            if not errors:
-                return self.async_create_entry(title=self._title, data=self._data, options=clean(user_input))
-            values = user_input
-        else:
-            values = await async_suggest(self.hass)
-        return self.async_show_form(step_id="sensors", data_schema=sensor_schema(self.hass, values), errors=errors)
+        values = {} if user_input is not None else await async_suggest(self.hass)
+        # With nothing to suggest, say why, and how to find it.
+        step_id = "sensors" if user_input is not None or values.get(CONF_SOLAR) else "find_solar"
+        return await self._async_choose(step_id, user_input, values)
+
+    async def async_step_find_solar(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The same form, with help for finding the solar sensor."""
+        return await self.async_step_sensors(user_input)
+
+    async def async_step_change(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Back to the form, as it was filled in."""
+        return await self._async_choose("sensors", None, self._chosen)
+
+    async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Everything looked right."""
+        return self.async_create_entry(title=self._title, data=self._data, options=self._chosen)
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         """The session was revoked or expired."""
@@ -223,15 +336,17 @@ class WattsConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class WattsOptionsFlow(OptionsFlow):
+class WattsOptionsFlow(SensorSteps, OptionsFlow):
     """Change which sensors are shared."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The same sensor form, filled in with the current choices."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            errors = validate_sensors(user_input)
-            if not errors:
-                return self.async_create_entry(data=clean(user_input))
-        values = user_input if user_input is not None else self.config_entry.options
-        return self.async_show_form(step_id="init", data_schema=sensor_schema(self.hass, values), errors=errors)
+        return await self._async_choose("init", user_input, self.config_entry.options)
+
+    async def async_step_change(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Back to the form, as it was filled in."""
+        return await self._async_choose("init", None, self._chosen)
+
+    async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Everything looked right."""
+        return self.async_create_entry(data=self._chosen)
