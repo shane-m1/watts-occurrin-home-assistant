@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import timedelta
 from unittest.mock import patch
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.components.energy.data import async_get_manager
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.watts_occurrin.config_flow import is_safe_address
+from custom_components.watts_occurrin.config_flow import is_safe_address, just_started
 from custom_components.watts_occurrin.const import DEFAULT_API_URL, DOMAIN
 from custom_components.watts_occurrin.energy_prefs import combine
 
@@ -35,6 +39,13 @@ PREFS = {
     ],
     "device_consumption": [],
 }
+
+
+@pytest.fixture(autouse=True)
+def long_running():
+    """Home Assistant started a while ago, unless a test says otherwise."""
+    with patch("custom_components.watts_occurrin.config_flow.just_started", return_value=False) as started:
+        yield started
 
 
 def add_sensors(hass: HomeAssistant) -> None:
@@ -296,6 +307,10 @@ async def test_a_dashboard_without_solar_falls_back_to_the_sensors_names(hass: H
 async def test_with_nothing_to_suggest_the_step_says_how_to_find_solar(hass: HomeAssistant, watts) -> None:
     hass.states.async_set("sensor.roof", "1200", {"unit_of_measurement": "W"})
     result = await start_with_grid_only_dashboard(hass)
+    assert result["type"] is FlowResultType.MENU and result["step_id"] == "nothing_found"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "sensors"})
+    assert result["step_id"] == "nothing_found", "looked again, still nothing"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "find_solar"})
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "find_solar"
     with patch("custom_components.watts_occurrin.async_setup_entry", return_value=True):
         result = await hass.config_entries.flow.async_configure(
@@ -362,6 +377,7 @@ async def test_the_check_page_says_what_the_sensors_read_and_can_go_back(hass: H
         hass.states.async_set(f"sensor.{name}", value, {"unit_of_measurement": unit})
     result = await start(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": CODE})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "find_solar"})
     chosen = {
         "solar": "sensor.pv",
         "grid_net": "sensor.grid",
@@ -397,3 +413,42 @@ async def test_the_check_page_says_what_the_sensors_read_and_can_go_back(hass: H
         "- **Home**: **no reading right now**",
     ]
     assert (await save(hass, result))["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_after_a_restart_it_waits_for_all_the_inverters_sensors(hass: HomeAssistant, watts, long_running) -> None:
+    # Predbat's come back over some seconds, a minute and a half after Home Assistant starts.
+    long_running.return_value = True
+    fox = "sensor.predbat_fox_test1_"
+    arrivals = iter([(), (), ("pvpower",), (), ("meterpower", "invbatpower"), ("soc",)])
+
+    async def tick(_seconds: float) -> None:
+        await asyncio.sleep(0)
+        for name in next(arrivals, ()):
+            hass.states.async_set(fox + name, "1", {"unit_of_measurement": FOX[name]})
+
+    with patch("custom_components.watts_occurrin.config_flow.pause", side_effect=tick):
+        result = await start_with_grid_only_dashboard(hass)
+        assert result["type"] is FlowResultType.SHOW_PROGRESS and result["progress_action"] == "look"
+        await hass.async_block_till_done()
+    result = await hass.config_entries.flow.async_configure(result["flow_id"])
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "sensors"
+    suggested = described(result, "suggested_value")
+    assert suggested["solar"] == fox + "pvpower" and suggested["battery_soc"] == fox + "soc"
+    assert suggested["grid_net"] == fox + "meterpower" and suggested["battery_net"] == fox + "invbatpower"
+
+
+async def test_after_a_restart_with_no_inverter_it_gives_up_waiting(hass: HomeAssistant, watts, long_running) -> None:
+    long_running.return_value = True
+    with patch("custom_components.watts_occurrin.config_flow.pause") as sleep:
+        result = await start_with_grid_only_dashboard(hass)
+        await hass.async_block_till_done()
+    assert sleep.call_count == 60
+    result = await hass.config_entries.flow.async_configure(result["flow_id"])
+    assert result["type"] is FlowResultType.MENU and result["step_id"] == "nothing_found"
+
+
+def test_just_started_is_told_from_the_oldest_state(hass: HomeAssistant) -> None:
+    assert just_started(hass)
+    hass.states.async_set("zone.home", "0", timestamp=(dt_util.utcnow() - timedelta(hours=1)).timestamp())
+    hass.states.async_set("sensor.new", "0")
+    assert not just_started(hass)

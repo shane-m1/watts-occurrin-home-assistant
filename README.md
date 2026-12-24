@@ -24,7 +24,7 @@ Needs Home Assistant 2025.3 or later.
 
 1. Settings > Devices & services > **Add integration** > **Watts Occurrin’**.
 2. In the Watts Occurrin’ app, open **My system > Home Assistant** and choose **Get a connection code**. Type it into Home Assistant within 10 minutes. There's no password: the code gives Home Assistant an upload-only session for one year, and works once.
-3. Choose your sensors. They're filled in from your Energy dashboard, then from your inverter's own sensors if we know its integration (see below). If the first box is empty, type **pv**, **solar** or your inverter's make in the first box to find yours:
+3. Choose your sensors. They're filled in from your Energy dashboard, then from your inverter's own sensors if we know its integration (see below). Just after a restart it waits up to two minutes for sensors to come back. If it finds nothing you can look again, or choose them yourself: type **pv**, **solar** or your inverter's make in the first box to find yours:
    - **Solar power** (required).
    - **Grid**: one signed power sensor (positive when importing, which is Home Assistant's convention; tick the box if yours is positive when exporting), or separate import and export sensors, under **My grid or battery has two sensors**.
    - **Battery**: one signed power sensor (positive when discharging; tick the box if yours is positive when charging), or separate charge and discharge sensors, plus the charge level in %.
