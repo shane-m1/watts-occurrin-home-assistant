@@ -49,6 +49,7 @@ To change sensors later: Settings > Devices & services > Watts Occurrin’ > **C
 
 - Every sensor is read once a minute, on the minute. Each finished five minutes is sent as an average (the battery's level as it ended), and the newest reading as it is.
 - Today's kWh so far goes with every batch, from Home Assistant's own statistics plus what the sensor has counted since. The past 30 days go once when you install or update, then once a day after 00:15.
+- When you first connect, or when Watts Occurrin’ asks, the five-minute readings Home Assistant still holds (usually about 10 days, including from before you connected) are sent too, a part with each upload, so your graphs start full.
 - The system details go after each start and then once a day.
 - The first batch goes as soon as you finish setting up. The next goes at the first five-minute boundary at least five minutes later (so up to nine minutes), with every reading in between.
 - After that, one batch is sent every five minutes, 10 seconds after each five-minute boundary (12:00:10, 12:05:10, …). The Watts Occurrin’ API accepts one push per account every five minutes, and the integration never sends two pushes that the API might have stored less than five minutes apart. That holds across restarts, because the time of each push is saved before it is sent.

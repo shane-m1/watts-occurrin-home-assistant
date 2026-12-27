@@ -41,6 +41,8 @@ class FakeWatts:
         self.system: list[Any] = []
         self.refuse_system = False
         self.signed_out = False
+        # When the API wants past readings sent again; None never asks.
+        self.history: str | None = None
 
     def reply(self, method, url, status=200, body=None, headers=None):
         return AiohttpClientMockResponse(method, url, status=status, json=body, headers=headers)
@@ -114,7 +116,10 @@ class FakeWatts:
             self.pushes.append((now, data["samples"]))
             self.energy.append(data.get("energy"))
             self.system.append(data.get("system"))
-            return self.reply(method, url, 200, {"accepted": len(data["samples"]), "ignored": 0})
+            answer = {"accepted": len(data["samples"]), "ignored": 0}
+            if self.history:
+                answer["history"] = self.history
+            return self.reply(method, url, 200, answer)
         raise AssertionError(f"unexpected {method} {path}")
 
 
