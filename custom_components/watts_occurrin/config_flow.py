@@ -53,6 +53,7 @@ from .const import (
     DOMAIN,
     ENERGY_OPTIONS,
     NAME,
+    PV_OPTIONS,
 )
 from .energy_prefs import async_suggest
 from .preview import async_preview
@@ -93,6 +94,7 @@ SECTIONS: dict[str, tuple[tuple[str, Any], ...]] = {
         (CONF_BATTERY_CHARGE, POWER_OR_ENERGY),
         (CONF_BATTERY_DISCHARGE, POWER_OR_ENERGY),
     ),
+    "strings": tuple((option, POWER) for option in PV_OPTIONS),
     "daily": (
         (CONF_KWH_SOLAR, ENERGY),
         (CONF_KWH_GRID_IMPORT, ENERGY),
@@ -173,10 +175,10 @@ def _fields(hass: HomeAssistant, fields: tuple[tuple[str, Any], ...], values: Ma
 
 
 def sensor_schema(hass: HomeAssistant, values: Mapping[str, Any]) -> vol.Schema:
-    """The sensor form. The section for separate sensors opens by itself when it has any."""
+    """The sensor form. The sections for separate and string sensors open by themselves when they have any."""
     schema = dict(_fields(hass, MAIN_FIELDS, values).schema)
     for name, fields in SECTIONS.items():
-        is_open = name == "separate" and any(values.get(key) for key, _ in fields)
+        is_open = name in ("separate", "strings") and any(values.get(key) for key, _ in fields)
         schema[vol.Required(name)] = section(_fields(hass, fields, values), {"collapsed": not is_open})
     return vol.Schema(schema)
 
@@ -327,8 +329,8 @@ class WattsConfigFlow(SensorSteps, ConfigFlow, domain=DOMAIN):
     """Add Watts Occurrin’."""
 
     VERSION = 1
-    # 2: the owner has seen the system details, so an empty one is their choice.
-    MINOR_VERSION = 2
+    # 2: the owner has seen the system details, so an empty one is their choice. 3: the same for the string sensors.
+    MINOR_VERSION = 3
 
     def __init__(self) -> None:
         """Start empty."""
@@ -449,11 +451,13 @@ class WattsOptionsFlow(SensorSteps, OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The same sensor form, filled in with the current choices."""
         values = self.config_entry.options
-        if user_input is None and self.config_entry.minor_version < WattsConfigFlow.MINOR_VERSION:
-            # Set up before there were system details: fill them in for the owner to check.
+        version = self.config_entry.minor_version
+        if user_input is None and version < WattsConfigFlow.MINOR_VERSION:
+            # Set up before there were these fields: fill them in for the owner to check.
             found = await async_suggest(self.hass)
             if found.get(CONF_SOLAR) == values.get(CONF_SOLAR):
-                values = {**{key: found[key] for key in DETAIL_OPTIONS if key in found}, **values}
+                added = (*(DETAIL_OPTIONS if version < 2 else ()), *PV_OPTIONS)
+                values = {**{key: found[key] for key in added if key in found}, **values}
         return await self._async_choose("init", user_input, values)
 
     async def async_step_change(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

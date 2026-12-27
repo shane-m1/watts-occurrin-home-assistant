@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -106,7 +107,49 @@ def test_an_unknown_make_gets_solar_and_its_battery_only_when_one_fits() -> None
         ("car_battery_level", "%"),
         ("pv_power_forecast_solar_power", "W"),
     )
-    assert guess(inverter) == {"solar": "sensor.inverter_abc123_pvpower", "battery_soc": "sensor.inverter_abc123_soc"}
+    assert guess(inverter) == {
+        "solar": "sensor.inverter_abc123_pvpower",
+        "battery_soc": "sensor.inverter_abc123_soc",
+        "pv1": "sensor.inverter_abc123_pv1power",
+    }
     assert guess([*inverter, *by_name(("roof_solar_power", "W"))]) == {}, "two that fit: the owner has to say"
     assert guess(by_name(("solar_power", "W"), ("battery_level", "%"))) == {"solar": "sensor.solar_power"}
     assert guess(by_name(("solar_power", "kWh"), ("power", "W"))) == {}
+
+
+@pytest.mark.parametrize(
+    ("platform", "names"),
+    [
+        ("foxess", ("pv1power", "pv2power")),
+        ("foxess_modbus", ("pv1_power", "pv2_power")),
+        ("solax_modbus", ("pv_power_1", "pv_power_2")),
+        ("goodwe", ("ppv1", "ppv2")),
+        ("growatt_server", ("mix_wattage_pv_1", "mix_wattage_pv_2")),
+        ("growatt_server", ("tlx_wattage_input_1", "tlx_wattage_input_2")),
+        ("solarman", ("pv1_power", "pv2_power")),
+        ("givenergy_local", ("p_pv1", "p_pv2")),
+    ],
+)
+def test_each_strings_power_is_found_on_the_same_inverter(platform: str, names: tuple[str, str]) -> None:
+    solar = names[0]
+    # Growatt has a table for each kind of inverter.
+    kind = solar.split("_")[0]
+    layout = next(
+        layout
+        for layout in LAYOUTS
+        if platform in layout.platforms and (platform != "growatt_server" or layout.names["solar"][0].startswith(kind))
+    )
+    strings = [Sensor(f"sensor.x1_{name}", "W", platform, "one") for name in names]
+    # Its energy total, and another inverter's strings, are not this one's strings.
+    others = [
+        Sensor(f"sensor.x1_{names[0]}_total", "kWh", platform, "one"),
+        Sensor("sensor.y1_pv3_power", "W", "other", "two"),
+    ]
+    found = guess([*inverter(layout), *strings, *others])
+    assert [found.get("pv1"), found.get("pv2"), found.get("pv3")] == [*(s.entity_id for s in strings), None]
+
+
+def test_a_string_two_sensors_claim_is_left_to_the_owner() -> None:
+    layout = next(layout for layout in LAYOUTS if layout.platforms == ("foxess_modbus",))
+    twice = [Sensor(f"sensor.{name}", "W", "foxess_modbus", "one") for name in ("x1_pv1_power", "x2_pv1_power")]
+    assert "pv1" not in guess([*inverter(layout), *twice])

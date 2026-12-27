@@ -36,6 +36,7 @@ from .const import (
     CONF_KWH_GRID_IMPORT,
     CONF_SOLAR,
     ENERGY_OPTIONS,
+    PV_OPTIONS,
 )
 from .samples import ENERGY_UNITS, POWER_UNITS
 
@@ -486,6 +487,11 @@ _PAIRS = (
 _SOLAR_NAME = re.compile(
     r"(?<![a-z])(pv_?power|(total_)?(pv|solar|photovoltaics?)_(power|production|generation)(_total)?)$"
 )
+# How integrations name one string's power: Fox (pv1_power, pv1Power), SolaX and Solis (pv_power_1), GivTCP
+# (pv_power_string_1), givenergy-local (p_pv1), GoodWe (ppv1) and Growatt (mix_wattage_pv_1, tlx_wattage_input_1).
+_STRING_NAME = re.compile(
+    r"(?<![a-z])(?:pv_?(\d)_?power|pv_power_(?:string_)?(\d)|p_?pv(\d)|mix_wattage_pv_(\d)|tlx_wattage_input_(\d))$"
+)
 _SOC_NAME = re.compile(r"(?<![a-z])(battery_)?(soc|state_of_charge|battery_level|battery_charge)$")
 
 
@@ -504,6 +510,20 @@ def _match(sensors: list[Sensor], option: str, names: tuple[str, ...]) -> Sensor
         if len(found) == 1:
             return found[0]
     return None
+
+
+def _strings(group: list[Sensor]) -> dict[str, str]:
+    """Each string's power sensor among one inverter's. A number two sensors claim is left for the owner."""
+    found: dict[str, set[str]] = {}
+    for sensor in group:
+        if not sensor.is_reading or sensor.unit not in POWER_UNITS or "forecast" in sensor.object_id:
+            continue
+        for name in (*sensor.keys, sensor.object_id):
+            if match := _STRING_NAME.search(name):
+                option = f"pv{next(number for number in match.groups() if number)}"
+                if option in PV_OPTIONS:
+                    found.setdefault(option, set()).add(sensor.entity_id)
+    return {option: next(iter(ids)) for option, ids in sorted(found.items()) if len(ids) == 1}
 
 
 def _details(layout: Layout, group: list[Sensor], solar: Sensor | None) -> dict[str, Any]:
@@ -561,7 +581,7 @@ def _known(sensors: list[Sensor]) -> list[dict[str, Any]]:
                 matched = {o: _match(readings, o, names) for o, names in layout.names.items()}
                 found = _options(layout, matched)
                 if CONF_SOLAR in found:
-                    inverters.append({**found, **_details(layout, group, matched[CONF_SOLAR])})
+                    inverters.append({**found, **_strings(group), **_details(layout, group, matched[CONF_SOLAR])})
             continue
         # A platform with its own table is already looked at.
         untabled = [s for s in sensors if s.platform not in tabled]
@@ -582,7 +602,7 @@ def _known(sensors: list[Sensor]) -> list[dict[str, Any]]:
             # Names alone are less sure, so its grid sensors have to be there too.
             if CONF_SOLAR in found and any(option in found for option in GRID_OPTIONS):
                 group = [s for s in untabled if s.object_id.startswith(prefix)]
-                inverters.append({**found, **_details(layout, group, by_id[object_id])})
+                inverters.append({**found, **_strings(group), **_details(layout, group, by_id[object_id])})
     return inverters
 
 
@@ -614,6 +634,7 @@ def guess(sensors: Iterable[Sensor]) -> dict[str, Any]:
         ]
         if len(levels) == 1:
             found[CONF_BATTERY_SOC] = levels[0]
+        found.update(_strings([s for s in sensors if s.object_id.startswith(device)]))
     return found
 
 

@@ -18,6 +18,7 @@ from .const import (
     CONF_GRID_NET,
     CONF_HOME,
     CONF_SOLAR,
+    PV_OPTIONS,
 )
 from .details import describe, read_details
 from .meter import Meter
@@ -59,6 +60,12 @@ async def async_preview(hass: HomeAssistant, options: Mapping[str, Any]) -> str:
     row = Reader(options).read(get, dt_util.utcnow())
     solar = row.get("generationKw")
     lines = [f"**Solar**: {f'{solar:.2f} kW' if solar is not None else missing(CONF_SOLAR)}"]
+    if chosen := [key for key in PV_OPTIONS if options.get(key)]:
+        strings = ", ".join(
+            f"{key.upper()} {f'{kw:.2f} kW' if (kw := row.get(f'{key}Kw')) is not None else missing(key)}"
+            for key in chosen
+        )
+        lines.append(f"**Strings**: {strings}")
     grid = (CONF_GRID_NET, CONF_GRID_IMPORT, CONF_GRID_EXPORT)
     if any(options.get(key) for key in grid):
         flow = _flow(row, ("importing", "gridImportKw"), ("exporting", "exportKw"), "0 kW")

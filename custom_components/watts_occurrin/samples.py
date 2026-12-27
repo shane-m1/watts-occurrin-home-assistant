@@ -26,6 +26,7 @@ from .const import (
     CONF_HOME,
     CONF_SOLAR,
     MAX_BATCH_SAMPLES,
+    PV_OPTIONS,
 )
 
 POWER_UNITS: dict[str, float] = {"W": 0.001, "kW": 1.0, "MW": 1000.0}
@@ -131,6 +132,7 @@ class Reader:
             CONF_BATTERY_CHARGE,
             CONF_BATTERY_DISCHARGE,
             CONF_BATTERY_NET,
+            *PV_OPTIONS,
         ):
             if entity_id := self.options.get(key):
                 self._readers[key] = SensorReader(entity_id)
@@ -202,6 +204,7 @@ class Reader:
             "batteryChargeKw": charge if has_battery else None,
             "batteryDischargeKw": discharge if has_battery else None,
             "batteryPercent": soc,
+            **{f"{key}Kw": _magnitude(kw.get(key)) for key in PV_OPTIONS},
         }
         # Leave out what couldn't be read: 0 would show as a real zero.
         return {
