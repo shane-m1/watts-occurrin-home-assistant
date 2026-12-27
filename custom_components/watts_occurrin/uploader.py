@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 from .api import WattsAuthError, WattsClient, WattsConnectionError, WattsError, WattsRateLimited
 from .const import DOMAIN, MAX_BATCH_SAMPLES, PUSH_INTERVAL, PUSH_OFFSET_SECONDS, RETENTION
 from .details import read_details
+from .history import async_past_rows
 from .meter import Meter
 from .samples import Reader, build_batch
 
@@ -28,6 +29,8 @@ SAVE_DELAY = 15
 # five minutes after the last can arrive a few milliseconds early and get a 429.
 WAIT_FOR_ALLOWED = timedelta(seconds=60)
 WAIT_PADDING = timedelta(milliseconds=200)
+# Past readings only go in a push with at least this much room left, more than one slot can hold.
+MIN_ROOM = 50
 # Past days go once a day, after this local time: Home Assistant has added up yesterday's last hour by then.
 PAST_DAYS_FROM = time(0, 15)
 
@@ -58,6 +61,11 @@ class Uploader:
         self.system_refused = False
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self.queue: list[dict[str, Any]] = []
+        # Past five-minute readings still to send, when the API last asked for them, and the last ask that is done.
+        # Kept in memory only: a restart reads them again, and sending one twice changes nothing.
+        self.past_readings: list[dict[str, Any]] = []
+        self.history_asked: str | None = None
+        self.history_sent: str | None = None
         # The last push the API may have stored (accepted, or no answer), and the API's own next allowed time.
         self.last_push_at: datetime | None = None
         self.server_next_push_at: datetime | None = None
@@ -77,6 +85,7 @@ class Uploader:
         self.server_next_push_at = _parse(saved.get("server_next_push_at"))
         self.last_success_at = _parse(saved.get("last_success_at"))
         self.past_days_sent = saved.get("past_days_sent")
+        self.history_sent = saved.get("history_sent")
         self._unsubs.append(async_track_utc_time_change(self.hass, self._async_sample, second=0))
         self._unsubs.append(
             async_track_utc_time_change(
@@ -122,6 +131,7 @@ class Uploader:
             "server_next_push_at": _format(self.server_next_push_at),
             "last_success_at": _format(self.last_success_at),
             "past_days_sent": self.past_days_sent,
+            "history_sent": self.history_sent,
         }
 
     def _changed(self) -> None:
@@ -196,6 +206,10 @@ class Uploader:
         if not samples:
             del self.queue[:consumed]
             return
+        # Past readings fill whatever room the live ones leave, so they never hold the live ones up.
+        room = MAX_BATCH_SAMPLES - len(samples)
+        older, older_consumed = build_batch(self.past_readings, room) if room >= MIN_ROOM else ([], 0)
+        samples = older + samples
         local = dt_util.now()
         today = local.date().isoformat()
         # Once a day, and at the first push after installing or updating.
@@ -241,10 +255,13 @@ class Uploader:
                 # Retrying unchanged would fail forever and block everything queued behind it.
                 _LOGGER.error("Watts Occurrin’ rejected %s readings as invalid; dropping them", len(samples))
                 del self.queue[:consumed]
+                del self.past_readings[:older_consumed]
                 return
             _LOGGER.warning("Watts Occurrin’ push failed: %s", error)
             return
         del self.queue[:consumed]
+        del self.past_readings[:older_consumed]
+        await self._async_history(result.get("history"), now)
         if past and energy and not self.energy_refused:
             self.past_days_sent = today
         if complete:
@@ -254,6 +271,19 @@ class Uploader:
         self.last_success_at = now
         self.last_error = None
         _LOGGER.debug("Pushed %s readings to Watts Occurrin’: %s", len(samples), result)
+
+    async def _async_history(self, asked: str | None, now: datetime) -> None:
+        """When the API asks for past readings (once linked, or from its Admin page), read them from the recorder."""
+        if asked and asked != self.history_sent and asked != self.history_asked:
+            # Only up to now: from here the minute readings cover it.
+            oldest_queued = self.queue[0]["t"] if self.queue else now.timestamp()
+            end = dt_util.utc_from_timestamp(min(oldest_queued, now.timestamp()))
+            rows = await async_past_rows(self.hass, self.reader.options, end)
+            if rows is None:
+                return
+            self.past_readings, self.history_asked = rows, asked
+        if self.history_asked and not self.past_readings:
+            self.history_sent = self.history_asked
 
     async def _async_send(
         self, samples: list[dict[str, Any]], energy: list[dict[str, Any]], system: dict[str, Any] | None
