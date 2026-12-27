@@ -29,12 +29,15 @@ Needs Home Assistant 2025.3 or later.
    - **Grid**: one signed power sensor (positive when importing, which is Home Assistant's convention; tick the box if yours is positive when exporting), or separate import and export sensors, under **My grid or battery has two sensors**.
    - **Battery**: one signed power sensor (positive when discharging; tick the box if yours is positive when charging), or separate charge and discharge sensors, plus the charge level in %.
    - **Home consumption** (optional). Left empty, it's worked out as solar + import − export + discharge − charge.
+   - **Panel strings** (optional): your inverter's power sensor for each string, PV1 to PV8, so the app can compare your roof faces.
 
 4. Check the readings. The next page shows what your sensors say right now, such as "importing 0.40 kW", and today's kWh so far, before anything is saved.
 
 **Inverters it recognises**: Fox ESS (foxess, foxess_modbus, Predbat), GivEnergy (GivTCP, givenergy_local), SolaX and others through solax_modbus, Huawei, Sigenergy, Sungrow (mkaiser), Enphase, SolarEdge (cloud, and solaredge_modbus_multi without a battery), Tesla Powerwall (local, Tesla Fleet, Teslemetry, Tessie), GoodWe, Fronius, Growatt hybrids, SMA, Sunsynk, and Deye and others through Solarman. For Sunsynk and Solarman you choose the grid and battery power sensors yourself, because those integrations don't say which way round they are. For any other make it looks for a single solar power sensor by name. With two inverters, you choose.
 
 Power sensors in W, kW or MW work best. Energy counters in Wh, kWh or MWh also work: the integration turns them into average power over the last five minutes, and starts again when a counter resets. Readings that are unavailable are left out rather than sent as 0.
+
+**Panel strings** are optional: leave them empty and everything else works the same. They're filled in where the integration has a power sensor for each string, such as Fox ESS (foxess, foxess_modbus, Predbat), solax_modbus, GoodWe, Growatt and Solarman. Where there isn't one, there's nothing to choose. If you set up before 1.0.4, open **Configure** to add them.
 
 **Daily totals in kWh** give each day's totals, so they match your inverter's own app instead of being worked out from power readings. They come from your Energy dashboard: all its solar, grid tariffs and batteries added up. You don't need to choose anything if the dashboard is set up. To use others, pick them in the kWh fields, and choose totals that keep going up rather than ones named "today" (one that Home Assistant would miscount is refused). Home use is worked out from the rest unless you pick a sensor for it.
 

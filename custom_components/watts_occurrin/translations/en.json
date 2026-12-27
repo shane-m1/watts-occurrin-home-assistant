@@ -43,6 +43,20 @@
               "battery_discharge": "Battery discharging"
             }
           },
+          "strings": {
+            "name": "Panel strings (optional)",
+            "description": "Your inverter's power sensor for each string of panels, so the app can compare your roof faces. PV1 is the first string. Leave these empty if your inverter doesn't show them.",
+            "data": {
+              "pv1": "PV1 power",
+              "pv2": "PV2 power",
+              "pv3": "PV3 power",
+              "pv4": "PV4 power",
+              "pv5": "PV5 power",
+              "pv6": "PV6 power",
+              "pv7": "PV7 power",
+              "pv8": "PV8 power"
+            }
+          },
           "daily": {
             "name": "Daily totals in kWh (optional)",
             "description": "Leave these empty to use your Energy dashboard's. If you choose your own, pick totals that keep going up, not ones named \"today\".",
@@ -113,6 +127,20 @@
               "grid_export": "Grid export",
               "battery_charge": "Battery charging",
               "battery_discharge": "Battery discharging"
+            }
+          },
+          "strings": {
+            "name": "Panel strings (optional)",
+            "description": "Your inverter's power sensor for each string of panels, so the app can compare your roof faces. PV1 is the first string. Leave these empty if your inverter doesn't show them.",
+            "data": {
+              "pv1": "PV1 power",
+              "pv2": "PV2 power",
+              "pv3": "PV3 power",
+              "pv4": "PV4 power",
+              "pv5": "PV5 power",
+              "pv6": "PV6 power",
+              "pv7": "PV7 power",
+              "pv8": "PV8 power"
             }
           },
           "daily": {
@@ -218,6 +246,20 @@
               "grid_export": "Grid export",
               "battery_charge": "Battery charging",
               "battery_discharge": "Battery discharging"
+            }
+          },
+          "strings": {
+            "name": "Panel strings (optional)",
+            "description": "Your inverter's power sensor for each string of panels, so the app can compare your roof faces. PV1 is the first string. Leave these empty if your inverter doesn't show them.",
+            "data": {
+              "pv1": "PV1 power",
+              "pv2": "PV2 power",
+              "pv3": "PV3 power",
+              "pv4": "PV4 power",
+              "pv5": "PV5 power",
+              "pv6": "PV6 power",
+              "pv7": "PV7 power",
+              "pv8": "PV8 power"
             }
           },
           "daily": {

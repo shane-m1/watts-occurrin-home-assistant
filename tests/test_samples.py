@@ -137,3 +137,10 @@ def test_backlog_is_sent_oldest_first_in_pushes_of_at_most_500():
 
 def test_iso():
     assert iso(int(T0.timestamp())) == "2026-12-19T12:00:00Z"
+
+
+def test_each_strings_power_is_sent_in_the_apps_order():
+    reader = Reader({"solar": "sensor.solar", "pv1": "sensor.east", "pv2": "sensor.west", "pv3": "sensor.gone"})
+    states = {"sensor.solar": ("2000", "W"), "sensor.east": ("1.25", "kW"), "sensor.west": ("-3", "W")}
+    assert reader.read(states.get, T0) == {"generationKw": 2.0, "pv1Kw": 1.25, "pv2Kw": 0.0}
+    assert {"sensor.east", "sensor.west"} <= set(reader.entity_ids)

@@ -31,6 +31,9 @@ CONF_BATTERY_NET: Final = "battery_net"
 CONF_BATTERY_NET_CHARGE_POSITIVE: Final = "battery_net_charge_positive"
 CONF_BATTERY_SOC: Final = "battery_soc"
 
+# Optional power sensors for each string of panels, in the order the app names them (PV1, PV2...).
+PV_OPTIONS: Final = tuple(f"pv{n}" for n in range(1, 9))
+
 ENTITY_OPTIONS: Final = (
     CONF_SOLAR,
     CONF_HOME,
@@ -41,6 +44,7 @@ ENTITY_OPTIONS: Final = (
     CONF_BATTERY_DISCHARGE,
     CONF_BATTERY_NET,
     CONF_BATTERY_SOC,
+    *PV_OPTIONS,
 )
 
 # Optional kWh sensors for each day's energy. An empty one uses the Energy dashboard's.
